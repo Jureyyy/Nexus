@@ -4,6 +4,17 @@
  classes = {};
  objectVersion = 56;
  objects = {
+  AB0000000000000000000040 = {isa = PBXNativeTarget; buildConfigurationList = AB0000000000000000000041; buildPhases = (AB0000000000000000000042, AB0000000000000000000043); buildRules = (); dependencies = (AB0000000000000000000044,); name = NexusUITests; productName = NexusUITests; productReference = AB0000000000000000000045; productType = "com.apple.product-type.bundle.ui-testing"; };
+  AB0000000000000000000041 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000046, AB0000000000000000000047); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  AB0000000000000000000042 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000048,); runOnlyForDeploymentPostprocessing = 0; };
+  AB0000000000000000000043 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  AB0000000000000000000044 = {isa = PBXTargetDependency; target = AB0000000000000000000005; targetProxy = AB0000000000000000000049; };
+  AB0000000000000000000045 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = NexusUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  AB0000000000000000000046 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.islandstudio.nexus.uitests; PRODUCT_NAME = NexusUITests; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = Nexus; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+  AB0000000000000000000047 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = com.islandstudio.nexus.uitests; PRODUCT_NAME = NexusUITests; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = Nexus; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+  AB0000000000000000000048 = {isa = PBXBuildFile; fileRef = AB0000000000000000000050; };
+  AB0000000000000000000049 = {isa = PBXContainerItemProxy; containerPortal = AB0000000000000000000001; proxyType = 1; remoteGlobalIDString = AB0000000000000000000005; remoteInfo = Nexus; };
+  AB0000000000000000000050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/NexusUITests.swift; sourceTree = "<group>"; };
   AB0000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AudioStore.swift; sourceTree = "<group>"; };
   AB0000000000000000000031 = {isa = PBXBuildFile; fileRef = AB0000000000000000000021; };
   AB0000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI/ChatView.swift; sourceTree = "<group>"; };
@@ -13,10 +24,10 @@
   AB0000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
   AB0000000000000000000034 = {isa = PBXBuildFile; fileRef = AB0000000000000000000024; };
 
-  AB0000000000000000000001 = {isa = PBXProject; buildConfigurationList = AB0000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base, "zh-Hans"); mainGroup = AB0000000000000000000003; productRefGroup = AB0000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (AB0000000000000000000005,); };
+  AB0000000000000000000001 = {isa = PBXProject; buildConfigurationList = AB0000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base, "zh-Hans"); mainGroup = AB0000000000000000000003; productRefGroup = AB0000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (AB0000000000000000000005, AB0000000000000000000040,); };
   AB0000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000006, AB0000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000021, AB0000000000000000000022, AB0000000000000000000023, AB0000000000000000000024, AB0000000000000000000008, AB0000000000000000000009, AB0000000000000000000010, AB0000000000000000000004); sourceTree = "<group>"; };
-  AB0000000000000000000004 = {isa = PBXGroup; children = (AB0000000000000000000011,); name = Products; sourceTree = "<group>"; };
+  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000050, AB0000000000000000000021, AB0000000000000000000022, AB0000000000000000000023, AB0000000000000000000024, AB0000000000000000000008, AB0000000000000000000009, AB0000000000000000000010, AB0000000000000000000004); sourceTree = "<group>"; };
+  AB0000000000000000000004 = {isa = PBXGroup; children = (AB0000000000000000000011, AB0000000000000000000045,); name = Products; sourceTree = "<group>"; };
   AB0000000000000000000005 = {
    isa = PBXNativeTarget;
    buildConfigurationList = AB0000000000000000000012;

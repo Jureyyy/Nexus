@@ -40,6 +40,7 @@ struct ReviewView: View {
             }.frame(maxWidth: .infinity,maxHeight: .infinity)
                 .background(.primary.opacity(page == mode ? 0.065 : 0), in: Capsule()).contentShape(Rectangle())
         }.accessibilityAddTraits(page == mode ? .isSelected : [])
+            .accessibilityIdentifier("tab-" + page.rawValue)
     }
 
     private var samples: some View {
@@ -87,7 +88,7 @@ struct ReviewView: View {
             Text(date).font(.system(size: 14,weight: .medium)).foregroundStyle(.secondary).padding(.top,8)
         }.padding(.horizontal,17).padding(.top,18).padding(.bottom,12)
             .frame(maxWidth: .infinity).frame(height: height)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),in: .rect(cornerRadius: 30))
+            .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(recording ? 0.24 : 1),in: .rect(cornerRadius: 30))
     }
 
     private var recordings: some View {

@@ -5,9 +5,9 @@
       <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AB0000000000000000000005" BuildableName="Nexus.app" BlueprintName="Nexus" ReferencedContainer="container:Nexus.xcodeproj"/>
       </BuildActionEntry>
-    </BuildActionEntries>
+    <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AB0000000000000000000040" BuildableName="NexusUITests.xctest" BlueprintName="NexusUITests" ReferencedContainer="container:Nexus.xcodeproj"/></BuildActionEntry></BuildActionEntries>
   </BuildAction>
-  <TestAction buildConfiguration="Debug"><Testables/></TestAction>
+  <TestAction buildConfiguration="Debug"><Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AB0000000000000000000040" BuildableName="NexusUITests.xctest" BlueprintName="NexusUITests" ReferencedContainer="container:Nexus.xcodeproj"/></TestableReference></Testables></TestAction>
   <LaunchAction buildConfiguration="Debug" launchStyle="0" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES" allowLocationSimulation="YES">
     <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AB0000000000000000000005" BuildableName="Nexus.app" BlueprintName="Nexus" ReferencedContainer="container:Nexus.xcodeproj"/></BuildableProductRunnable>
   </LaunchAction>

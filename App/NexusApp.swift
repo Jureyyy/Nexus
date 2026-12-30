@@ -23,7 +23,7 @@ struct NexusRoot: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
-                backdrop.ignoresSafeArea()
+
                 VStack(spacing: 17) {
                     header
                     if ai {
@@ -44,10 +44,11 @@ struct NexusRoot: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, max(8, 69 - proxy.safeAreaInsets.top))
-            .padding(.bottom, 10)
+            .padding(.bottom, proxy.safeAreaInsets.bottom > 50 ? 10 : 20 - proxy.safeAreaInsets.bottom)
             .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: popup)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: mode)
         }
+        .background { backdrop.ignoresSafeArea() }
         .fontDesign(.rounded)
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
@@ -95,9 +96,9 @@ struct NexusRoot: View {
                 Button { popup = .model } label: {
                     HStack(spacing: 6) {
                         Text(model).lineLimit(1).minimumScaleFactor(0.72)
-                        Glyph("Chevron").rotationEffect(.degrees(popup == .model ? 180 : 0))
+                        Glyph("Chevron").rotationEffect(.degrees(popup == .model ? 0 : 180))
                     }.frame(minHeight: 44)
-                }.accessibilityLabel("模型 " + model)
+                }.accessibilityLabel("模型 " + model).accessibilityIdentifier("modelButton")
             } else { Text(mode == .review ? "Review" : "记录") }
             Spacer()
             Glyph("Account").frame(width: 48,height: 48).panel(24).accessibilityLabel("账户，暂未开放")
@@ -126,6 +127,7 @@ struct NexusRoot: View {
                         } else { Image("Ring") }
                     }
                 }
+                .accessibilityIdentifier(option == .review ? "showReview" : "showAI")
             }
         }.padding(11).padding(.bottom,5).frame(maxWidth: 321).panel(25)
     }
@@ -149,6 +151,7 @@ struct NexusRoot: View {
                         }
                     }.frame(height: 34).contentShape(Rectangle()).lineLimit(1).minimumScaleFactor(0.78)
                 }
+                .accessibilityIdentifier("select-" + name)
             }
         }.font(.system(size: 16,design: .rounded)).padding(.horizontal,24).padding(.vertical,9).frame(width: 199).panel(25)
     }

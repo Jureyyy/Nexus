@@ -37,7 +37,8 @@ struct ChatView: View {
             HStack(spacing: 5) {
                 TextField("Ask Nexus for help.", text: $draft, axis: .vertical)
                     .lineLimit(1...5).focused($editing).padding(.leading,18)
-                Glyph("Add").frame(width: 42,height: 42).background(.primary.opacity(0.08),in: Circle())
+                    .accessibilityIdentifier("draft")
+                Glyph("Add").frame(width: 42,height: 42).background(.primary.opacity(0.11),in: Circle())
                     .accessibilityLabel("附件，暂未开放")
                 if !trimmed.isEmpty {
                     Button {
@@ -50,7 +51,7 @@ struct ChatView: View {
                         draft = ""
                         editing = false
                     } label: {
-                        Image("Send").frame(width: 42,height: 42).background(Palette.pink,in: Circle())
+                        Image("Send").rotationEffect(.degrees(180)).frame(width: 42,height: 42).background(Palette.pink,in: Circle())
                     }.accessibilityLabel("发送")
                 }
             }.padding(10).panel(32)
