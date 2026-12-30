@@ -32,11 +32,13 @@ actual="$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")"
 [[ -n "$expected" && "$actual" == "$expected" ]]
 echo "Bundle ID $actual"
 test -x "$app/Nexus"
-lipo -verify_arch arm64 "$app/Nexus"
+lipo "$app/Nexus" -verify_arch arm64
+echo "Verified arm64 device binary"
 if [[ -e "$app/_CodeSignature" || -e "$app/embedded.mobileprovision" ]] || codesign -d "$app/Nexus" 2>/dev/null; then
   echo "error: unexpected signature or provisioning profile"
   exit 1
 fi
+echo "Verified unsigned executable without provisioning profile"
 (cd "$work" && /usr/bin/zip -qry Nexus-unsigned.ipa Payload)
 unzip -tq "$work/Nexus-unsigned.ipa"
 cp "$work/Nexus-unsigned.ipa" out/

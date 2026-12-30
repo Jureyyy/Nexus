@@ -39,6 +39,7 @@ $state | Set-Content "$dir/run.json"
 if ($LASTEXITCODE -ne 0) { Write-Warning '未获取完整 Actions 日志，请检查访问权限和日志保留期' }
 if ($run.conclusion -ne 'success') {
  $rules=[ordered]@{
+  '架构检查参数错误，请将可执行文件路径放在 -verify_arch 之前'='lipo: unknown architecture specification flag'
   '依赖或模块解析失败，请核对依赖版本和目标成员'='no such module|could not resolve package|missing package product'
   'SDK 或部署版本不兼容，请核对 Xcode 版本和 API 可用性检查'='only available in iOS|unable to find a destination|SDK cannot be located'
   '工作流尝试签名，请核对未签名构建参数'='requires a provisioning profile|requires a development team|No signing certificate'
