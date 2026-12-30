@@ -5,6 +5,7 @@ param(
  [string]$Workflow,
  [string]$Branch,
  [string]$Artifact,
+ [switch]$BundleGemini,
  [string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'
@@ -76,3 +77,12 @@ try {
  if ($names -match '/(_CodeSignature/|embedded\.mobileprovision$)') { throw '发现签名目录或描述文件，请核对产物' }
 } finally { $zip.Dispose() }
 Get-FileHash -LiteralPath $ipa.FullName | Format-List
+if ($BundleGemini) {
+ if ($Repo -ne 'Jureyyy/Nexus') { throw '请仅对受信任的 Nexus 构建封装密钥。' }
+ $digest=(Get-FileHash -LiteralPath $ipa.FullName).Hash
+ $log=Join-Path $dir 'output/build-log/build.log'
+ if (!(Test-Path $log) -or !(Select-String -LiteralPath $log -Pattern $digest -Quiet)) {
+  throw '未能核对原始 IPA 校验值，已跳过密钥封装。'
+ }
+ & "$PSScriptRoot/Bundle-Gemini.ps1" -Ipa $ipa.FullName
+}

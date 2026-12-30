@@ -28,7 +28,7 @@ Config/Nexus.xcconfig 中的临时标识符为 com.islandstudio.nexus。未添�
 
 ## 本地封装 Gemini 版本
 
-GitHub 构建仅提供无密钥的基础包，供开发测试。核对基础包哈希后，将专用密钥放在仓库外的 .tools/gemini.key，运行以下命令并替换路径。
+从受信任的 Jureyyy/Nexus 构建下载时可加 `-BundleGemini` 参数，自动校验原始包并在本机封装。GitHub 构建仅提供无密钥的基础包，供开发测试。核对基础包哈希后，将专用密钥放在仓库外的 .tools/gemini.key，运行以下命令并替换路径。
 
 ~~~powershell
 ./scripts/Bundle-Gemini.ps1 -Ipa 'C:\路径\Nexus-unsigned.ipa'
@@ -38,7 +38,7 @@ GitHub 构建仅提供无密钥的基础包，供开发测试。核对基础包�
 
 ## 安装与验收
 
-核对本地 SHA-256 与远程 build.log 末尾的值。将未签名 IPA 传到 iPhone，在已有自签工具内选择本地证书和匹配的描述文件，保持标识符不变，重签后安装。若描述文件不匹配，请停止并核对。无需将密钥或密码交给构建服务。未签名 IPA 不能直接安装。
+核对基础包 SHA-256 与远程 build.log 末尾的值。将未签名 IPA 传到 iPhone，在已有自签工具内选择本地证书和匹配的描述文件，保持标识符不变，重签后安装。若描述文件不匹配，请停止并核对。无需将密钥或密码交给构建服务。未签名 IPA 不能直接安装。
 
 ## 功能与验收清单
 
