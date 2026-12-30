@@ -34,8 +34,15 @@ struct ChatView: View {
                         HStack(alignment: .top, spacing: 8) {
                             Image("Answer").accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(item.response).textSelection(.enabled)
-                                if item.example {
+                                if history.pending == item.id {
+                                    HStack {
+                                        ProgressView("Gemini 正在回答")
+                                        Button("停止") { history.cancel() }
+                                    }
+                                } else {
+                                    Text(item.response).textSelection(.enabled)
+                                }
+                                if item.example || item.answer != nil {
                                     HStack(spacing: 0) {
                                         Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
                                         Button {
@@ -44,7 +51,9 @@ struct ChatView: View {
                                         } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
                                         ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
                                     }.padding(.leading,-8).opacity(0.55)
-                                    Text(copied ? "已复制" : "本地示例 · 在线服务尚未配置").font(.caption).foregroundStyle(.secondary)
+                                    Text(copied ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption).foregroundStyle(.secondary)
+                                } else if item.provider != nil && history.pending == nil && Gemini.configured {
+                                    Button("重试") { history.ask(item) }.buttonStyle(.bordered)
                                 }
                             }
                         }
@@ -56,12 +65,15 @@ struct ChatView: View {
             if let data = history.attachment, let image = UIImage(data: data) {
                 HStack {
                     Image(uiImage: image).resizable().scaledToFill().frame(width: 74,height: 74).clipShape(.rect(cornerRadius: 16))
-                    Text("仅保存在本机").font(.caption).foregroundStyle(.secondary)
+                    Text(Gemini.configured ? "发送时交给 Gemini 处理" : "仅保存在本机").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button { history.attachment = nil } label: {
                         Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44,height: 44)
                     }.accessibilityLabel("移除照片")
                 }.padding(.horizontal,10)
+            }
+            if Gemini.configured && history.attachment == nil {
+                Text("发送后由 Google Gemini 处理本次问题").font(.caption2).foregroundStyle(.secondary)
             }
             HStack(spacing: 5) {
                 TextField("Ask Nexus for help.", text: $draft, axis: .vertical)
@@ -78,7 +90,7 @@ struct ChatView: View {
                         editing = false
                     } label: {
                         Image("Send").rotationEffect(.degrees(180)).frame(width: 42,height: 42).background(Palette.pink,in: Circle())
-                    }.accessibilityLabel("发送").disabled(loading)
+                    }.accessibilityLabel("发送").disabled(loading || history.pending != nil)
                 }
             }.padding(10).panel(32)
         }

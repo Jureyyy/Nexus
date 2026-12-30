@@ -53,6 +53,22 @@ final class NexusUITests: XCTestCase {
     }
 
     @MainActor
+    func testGeminiResponseAndHistory() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["NEXUS_API_FIXTURE"] = "1"
+        app.launchArguments = ["-mode","search","-draft","Gemini test"]
+        app.launch()
+        tap(app,"发送")
+        XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["-mode","review"]
+        app.launch()
+        tap(app,"questionCard")
+        XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testHistory() {
         let app = launch()
         let draft = app.descendants(matching: .any)["draft"].firstMatch

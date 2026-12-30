@@ -6,13 +6,19 @@ struct SearchEntry: Codable, Identifiable {
     let date: Date
     let question: String
     let hasPhoto: Bool
+    var provider: String?
+    var answer: String?
+    var failure: String?
 
     var example: Bool {
-        !hasPhoto && ["什么是Nexus AI？","什么是Nexus AI?","什么是Nexus AI"].contains(question)
+        provider == nil && !hasPhoto && ["什么是Nexus AI？","什么是Nexus AI?","什么是Nexus AI"].contains(question)
     }
 
     var response: String {
-        example ? "Nexus AI是由岛屿工作室所设计的为Nexus UI打造的智能体。你可以使用此AI进行问答、图片编辑、识图以及转录等智能体验。" : "已保存到回顾。在线服务尚未配置，内容未上传。"
+        if let answer { return answer }
+        if let failure { return failure }
+        if provider != nil { return "上次请求未完成，请重试。" }
+        return example ? "Nexus AI是由岛屿工作室所设计的为Nexus UI打造的智能体。你可以使用此AI进行问答、图片编辑、识图以及转录等智能体验。" : "这条记录仅保存在本机。"
     }
 }
 
@@ -21,6 +27,8 @@ final class SearchHistory: ObservableObject {
     @Published private(set) var entries: [SearchEntry] = []
     @Published var error: String?
     @Published var attachment: Data?
+    @Published private(set) var pending: UUID?
+    private var request: Task<Void,Never>?
     private let folder = URL.applicationSupportDirectory.appending(path: "SearchHistory", directoryHint: .isDirectory)
     private var index: URL { folder.appending(path: "index.json") }
     private var ready = false
@@ -45,16 +53,48 @@ final class SearchHistory: ObservableObject {
 
     func submit(_ question: String) -> SearchEntry? {
         guard ready else { error = "无法打开本地回顾。"; return nil }
-        let item = SearchEntry(id: UUID(), date: .now, question: question, hasPhoto: attachment != nil)
+        guard pending == nil else { return nil }
+        var item = SearchEntry(id: UUID(), date: .now, question: question, hasPhoto: attachment != nil)
+        if Gemini.configured { item.provider = Gemini.model }
         do {
             try attachment?.write(to: photo(item), options: [.atomic, .completeFileProtection])
             try persist([item] + entries)
             attachment = nil
+            if item.provider != nil { ask(item) }
             return item
         } catch {
             if item.hasPhoto { try? FileManager.default.removeItem(at: photo(item)) }
             self.error = "保存失败，草稿已保留。请检查可用空间。"
             return nil
+        }
+    }
+
+    func cancel() { request?.cancel() }
+
+    func ask(_ item: SearchEntry) {
+        guard pending == nil, item.provider != nil, Gemini.configured else { return }
+        pending = item.id
+        let attachmentURL = photo(item)
+        request = Task {
+            defer { pending = nil; request = nil }
+            var updated = item
+            do {
+                let jpeg = item.hasPhoto ? try Data(contentsOf: attachmentURL) : nil
+                let text = try await Gemini.ask(item.question, jpeg: jpeg)
+                try Task.checkCancellation()
+                updated.answer = text
+                updated.failure = nil
+            } catch {
+                if Task.isCancelled { updated.failure = "已停止生成。" }
+                else if let failure = error as? Gemini.Failure { updated.failure = failure.message }
+                else if let network = error as? URLError, network.code == .timedOut { updated.failure = "请求超时，请重试。" }
+                else { updated.failure = "请求失败，请检查网络或所选照片后重试。" }
+            }
+            guard let i = entries.firstIndex(where: { $0.id == item.id }) else { return }
+            var result = entries
+            result[i] = updated
+            do { try persist(result) }
+            catch { entries = result; self.error = "回复未能保存到本机。" }
         }
     }
 
@@ -64,6 +104,7 @@ final class SearchHistory: ObservableObject {
     }
 
     func remove(_ entry: SearchEntry) {
+        if pending == entry.id { cancel() }
         do {
             try persist(entries.filter { $0.id != entry.id })
             if entry.hasPhoto { try FileManager.default.removeItem(at: photo(entry)) }

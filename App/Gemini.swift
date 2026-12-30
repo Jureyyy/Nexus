@@ -1,0 +1,86 @@
+import Foundation
+
+/// The unsigned distribution package receives the credential locally, after CI.
+/// A bundled credential can be extracted. Never include one in source control.
+enum Gemini {
+    private static let key: String? = {
+        guard let resource = Bundle.main.url(forResource: "NexusGemini", withExtension: "dat"),
+              let raw = try? String(contentsOf: resource, encoding: .utf8) else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }()
+    static let model = "gemini-helium"
+    static var configured: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["NEXUS_API_FIXTURE"] == "1" { return true }
+        #endif
+        return key != nil
+    }
+
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+        init(_ text: String) { message = text }
+    }
+
+    private struct Response: Decodable {
+        struct Step: Decodable {
+            struct Part: Decodable { let type: String; let text: String? }
+            let type: String
+            let content: [Part]?
+        }
+        let steps: [Step]?
+    }
+
+    private static func answer(_ data: Data) throws -> String {
+        guard let result = try? JSONDecoder().decode(Response.self,from: data) else {
+            throw Failure("无法解析 Gemini 的回复。")
+        }
+        let text = (result.steps ?? []).filter { $0.type == "model_output" }
+            .flatMap { $0.content ?? [] }.filter { $0.type == "text" }
+            .compactMap { $0.text }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw Failure("Gemini 未返回文字，请调整问题后再试。") }
+        return text
+    }
+
+    static func ask(_ question: String, jpeg: Data?) async throws -> String {
+        var input: [[String:String]] = [["type":"text","text": question.isEmpty ? "请用中文说明这张照片中的内容。" : question]]
+        if let jpeg {
+            input.append(["type":"image","mime_type":"image/jpeg","data":jpeg.base64EncodedString()])
+        }
+        let body: [String:Any] = ["model":model,"input":input,"store":false]
+        let data = try JSONSerialization.data(withJSONObject: body)
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["NEXUS_API_FIXTURE"] == "1" {
+            return try answer(Data(#"{"steps":[{"type":"thought"},{"type":"model_output","content":[{"type":"text","text":"Gemini fixture reply"}]}]}"#.utf8))
+        }
+        #endif
+        guard let key else { throw Failure("此安装包未配置 Gemini。") }
+        let endpoint = URL(string:"https://generativelanguage.googleapis.com/v1beta/interactions")!
+        var request = URLRequest(url: endpoint,cachePolicy: .reloadIgnoringLocalCacheData,timeoutInterval: 75)
+        request.httpMethod = "POST"
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+        let session = URLSession(configuration: .ephemeral, delegate: FixedEndpoint(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (result,response) = try await session.data(for: request)
+        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200...299: return try answer(result)
+        case 401,403: throw Failure("Gemini 授权失败，请联系应用提供者。")
+        case 429: throw Failure("Gemini 请求过于频繁或可用额度已用完，请稍后再试。")
+        case 400,413: throw Failure("Gemini 未接受这次请求，请调整问题或照片。")
+        default: throw Failure("Gemini 服务暂时不可用，请稍后重试。")
+        }
+    }
+
+    private final class FixedEndpoint: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+}

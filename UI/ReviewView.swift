@@ -302,7 +302,15 @@ private struct SearchDetails: View {
                     if item.hasPhoto { LocalPhoto(url: history.photo(item), limit: 2048).scaledToFit().clipShape(.rect(cornerRadius: 20)) }
                     if !item.question.isEmpty { Text(item.question).font(.title3).textSelection(.enabled) }
                     if item.example { Text("本地示例").font(.caption) }
-                    Text(item.response).foregroundStyle(.secondary)
+                    if item.provider != nil { Text("Gemini").font(.caption) }
+                    if history.pending == item.id { ProgressView("正在回答") }
+                    else {
+                        let current = history.entries.first(where: { $0.id == item.id }) ?? item
+                        Text(current.response).textSelection(.enabled).foregroundStyle(.secondary)
+                        if current.provider != nil && current.answer == nil && Gemini.configured {
+                            Button("重试") { history.ask(current) }.disabled(history.pending != nil)
+                        }
+                    }
                     Button("删除此条回顾", role: .destructive) { confirm = true }.buttonStyle(.bordered)
                 }.frame(maxWidth: .infinity,alignment: .leading).padding()
             }.navigationTitle("Nexus Search").navigationBarTitleDisplayMode(.inline)

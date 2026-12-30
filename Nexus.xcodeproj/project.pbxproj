@@ -4,6 +4,8 @@
  classes = {};
  objectVersion = 56;
  objects = {
+  AB0000000000000000000053 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Gemini.swift; sourceTree = "<group>"; };
+  AB0000000000000000000054 = {isa = PBXBuildFile; fileRef = AB0000000000000000000053; };
   AB0000000000000000000051 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/SearchHistory.swift; sourceTree = "<group>"; };
   AB0000000000000000000052 = {isa = PBXBuildFile; fileRef = AB0000000000000000000051; };
   AB0000000000000000000040 = {isa = PBXNativeTarget; buildConfigurationList = AB0000000000000000000041; buildPhases = (AB0000000000000000000042, AB0000000000000000000043); buildRules = (); dependencies = (AB0000000000000000000044,); name = NexusUITests; productName = NexusUITests; productReference = AB0000000000000000000045; productType = "com.apple.product-type.bundle.ui-testing"; };
@@ -28,7 +30,7 @@
 
   AB0000000000000000000001 = {isa = PBXProject; buildConfigurationList = AB0000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base, "zh-Hans"); mainGroup = AB0000000000000000000003; productRefGroup = AB0000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (AB0000000000000000000005, AB0000000000000000000040,); };
   AB0000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000006, AB0000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000051, AB0000000000000000000050, AB0000000000000000000021, AB0000000000000000000022, AB0000000000000000000023, AB0000000000000000000024, AB0000000000000000000008, AB0000000000000000000009, AB0000000000000000000010, AB0000000000000000000004); sourceTree = "<group>"; };
+  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000053, AB0000000000000000000051, AB0000000000000000000050, AB0000000000000000000021, AB0000000000000000000022, AB0000000000000000000023, AB0000000000000000000024, AB0000000000000000000008, AB0000000000000000000009, AB0000000000000000000010, AB0000000000000000000004); sourceTree = "<group>"; };
   AB0000000000000000000004 = {isa = PBXGroup; children = (AB0000000000000000000011, AB0000000000000000000045,); name = Products; sourceTree = "<group>"; };
   AB0000000000000000000005 = {
    isa = PBXNativeTarget;
@@ -48,7 +50,7 @@
   AB0000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Nexus.xcconfig; sourceTree = "<group>"; };
   AB0000000000000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Nexus.app; sourceTree = BUILT_PRODUCTS_DIR; };
   AB0000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000016, AB0000000000000000000017); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  AB0000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000052, AB0000000000000000000031, AB0000000000000000000032, AB0000000000000000000033, AB0000000000000000000018, AB0000000000000000000019); runOnlyForDeploymentPostprocessing = 0; };
+  AB0000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000054, AB0000000000000000000052, AB0000000000000000000031, AB0000000000000000000032, AB0000000000000000000033, AB0000000000000000000018, AB0000000000000000000019); runOnlyForDeploymentPostprocessing = 0; };
   AB0000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   AB0000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000034,); runOnlyForDeploymentPostprocessing = 0; };
   AB0000000000000000000016 = {isa = XCBuildConfiguration; baseConfigurationReference = AB0000000000000000000010; buildSettings = {}; name = Debug; };

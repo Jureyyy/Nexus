@@ -20,6 +20,7 @@ struct NexusRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     private var searching: Bool { mode == .search }
+    private var modelName: String { Gemini.configured ? "Gemini Helium" : model }
 
     var body: some View {
         GeometryReader { proxy in
@@ -108,10 +109,10 @@ struct NexusRoot: View {
             if searching {
                 Button { popup = .model } label: {
                     HStack(spacing: 6) {
-                        Text(model).lineLimit(1).minimumScaleFactor(0.72)
+                        Text(modelName).lineLimit(1).minimumScaleFactor(0.72)
                         Glyph("Chevron").rotationEffect(.degrees(popup == .model ? 0 : 180))
                     }.frame(minHeight: 44)
-                }.accessibilityLabel("模型 " + model).accessibilityIdentifier("modelButton")
+                }.accessibilityLabel("模型 " + modelName).accessibilityIdentifier("modelButton")
             } else { Text(mode == .review ? "Review" : "记录") }
             Spacer()
             Glyph("Account").frame(width: 48,height: 48).panel(24).accessibilityLabel("账户，暂未开放")
@@ -147,13 +148,13 @@ struct NexusRoot: View {
 
     private var models: some View {
         VStack(spacing: 0) {
-            ForEach(["Nexus mini", "Nexus", "Nexus Pro", "Experimental"], id: \.self) { name in
+            ForEach(Gemini.configured ? ["Gemini Helium"] : ["Nexus mini", "Nexus", "Nexus Pro", "Experimental"], id: \.self) { name in
                 Button {
-                    model = name
+                    if !Gemini.configured { model = name }
                     popup = nil
                 } label: {
                     HStack(spacing: 4) {
-                        if model == name { Glyph("Check").padding(.trailing, 8) }
+                        if modelName == name { Glyph("Check").padding(.trailing, 8) }
                         if name == "Nexus Pro" { Text("Nexus") }
                         Text(name == "Nexus Pro" ? "Pro" : name)
                             .foregroundStyle(name == "Experimental" || name == "Nexus Pro" ? AnyShapeStyle(Palette.pink) : AnyShapeStyle(.primary))
