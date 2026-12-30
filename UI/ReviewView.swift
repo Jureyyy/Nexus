@@ -10,7 +10,8 @@ struct ReviewView: View {
             if recording { recordings } else { samples }
         }
         .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .contentMargins(.bottom, 80, for: .scrollContent)
+        .overlay(alignment: .bottom) {
             ZStack(alignment: .trailing) {
                 HStack(spacing: 0) {
                     tab(.review, "回顾", "ReviewPink", "ReviewBlack")
@@ -24,6 +25,7 @@ struct ReviewView: View {
                             else { Glyph("Record") }
                         }.frame(width: 63,height: 63).panel(32)
                     }.disabled(audio.busy).accessibilityLabel(audio.active ? "停止录音" : "开始录音")
+                        .accessibilityIdentifier("recordToggle")
                 } else {
                     Glyph("NewNote").frame(width: 63,height: 63).panel(32).accessibilityLabel("新建，暂未开放")
                 }

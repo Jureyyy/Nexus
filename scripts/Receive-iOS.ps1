@@ -39,6 +39,7 @@ $state | Set-Content "$dir/run.json"
 if ($LASTEXITCODE -ne 0) { Write-Warning '未获取完整 Actions 日志，请检查访问权限和日志保留期' }
 if ($run.conclusion -ne 'success') {
  $rules=[ordered]@{
+  '模拟器交互测试失败，请查看 simulator.log 中的断言位置和截图'='TEST FAILED|XCTAssert.*failed'
   '架构检查参数错误，请将可执行文件路径放在 -verify_arch 之前'='lipo: unknown architecture specification flag'
   '依赖或模块解析失败，请核对依赖版本和目标成员'='no such module|could not resolve package|missing package product'
   'SDK 或部署版本不兼容，请核对 Xcode 版本和 API 可用性检查'='only available in iOS|unable to find a destination|SDK cannot be located'
@@ -52,6 +53,13 @@ if ($run.conclusion -ne 'success') {
  $report+=Select-String -LiteralPath "$dir/actions.log" -Pattern 'error:|##\[error\]|fatal:|failed|undefined symbols' | Select-Object -First 40 -ExpandProperty Line
  if ($report.Count -eq 1) { $report+='未识别具体原因，请查看任务详情和完整日志。' }
  $report | Set-Content "$dir/analysis.txt"
+ & $cli run download $RunId -R $Repo -n build-log -D "$dir/output/build-log"
+ if (Test-Path "$dir/output/build-log/build.log") {
+  if (Select-String -Path "$dir/output/build-log/build.log" -Pattern 'Verified unsigned executable' -Quiet) {
+   & $cli run download $RunId -R $Repo -n unsigned-ipa -D "$dir/TEST-FAILED"
+   Write-Warning '未通过全部测试，单独保存的诊断版本不能视为测试通过。'
+  }
+ }
  throw "构建未成功，请查看 $dir/analysis.txt"
 }
 $options=@()

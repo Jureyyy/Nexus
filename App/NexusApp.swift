@@ -11,7 +11,7 @@ enum Mode: String { case ai, review, record }
 enum Popup { case mode, model }
 
 struct NexusRoot: View {
-    @AppStorage("mode") var mode = Mode.ai
+    @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .ai
     @AppStorage("model") var model = "Nexus mini"
     @State private var popup: Popup?
     @StateObject private var audio = AudioStore()
@@ -64,6 +64,7 @@ struct NexusRoot: View {
             if next == .background { audio.stop() }
         }
         .onChange(of: mode) { _, next in
+            UserDefaults.standard.set(next.rawValue, forKey: "mode")
             if next != .record { audio.stop() }
         }
         .alert("记录", isPresented: Binding(get: { audio.notice != nil }, set: { if !$0 { audio.notice = nil } })) {

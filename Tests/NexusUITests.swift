@@ -2,10 +2,10 @@ import XCTest
 
 final class NexusUITests: XCTestCase {
     @MainActor
-    func testNavigationAndDraft() {
+    func testNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-mode", "ai", "-model", "Nexus mini", "-draft", "hello"]
+        app.launchArguments = ["-mode", "ai"]
         app.launch()
         func tap(_ id: String) {
             let button = app.buttons[id].firstMatch
@@ -18,10 +18,19 @@ final class NexusUITests: XCTestCase {
         tap("切换模式")
         tap("showReview")
         tap("tab-record")
-        XCTAssertTrue(app.buttons["开始录音"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5), app.debugDescription)
         tap("tab-review")
         tap("切换模式")
         tap("showAI")
+        XCTAssertTrue(app.buttons["modelButton"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testDraft() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-mode", "ai"]
+        app.launch()
         let draft = app.descendants(matching: .any)["draft"].firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         draft.tap()
@@ -30,7 +39,7 @@ final class NexusUITests: XCTestCase {
             if onboarding.waitForExistence(timeout: 2) { onboarding.tap() }
         }
         draft.typeText("!")
-        tap("发送")
+        app.buttons["发送"].firstMatch.tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
         app.alerts.firstMatch.buttons.firstMatch.tap()
         XCTAssertTrue((draft.value as? String)?.contains("!") == true)

@@ -30,6 +30,7 @@ capture() {
   xcrun simctl io "$id" screenshot "out/screens/$style-$mode-$state.png"
 }
 style=light
+result=0
 while read -r id <&3; do
   echo "Testing $id $style"
   xcrun simctl bootstatus "$id" -b
@@ -46,9 +47,10 @@ while read -r id <&3; do
     xcrun simctl terminate "$id" "$bundle" || true
     xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
       -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$work/Derived" \
-      -parallel-testing-enabled NO test
+      -parallel-testing-enabled NO test || result=$?
     capture ai typing
   fi
   xcrun simctl shutdown "$id"
   style=dark
 done 3< "$work/devices"
+exit "$result"
