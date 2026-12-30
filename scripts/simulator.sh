@@ -36,19 +36,23 @@ while read -r id <&3; do
   xcrun simctl bootstatus "$id" -b
   xcrun simctl ui "$id" appearance "$style"
   xcrun simctl install "$id" "$work/Derived/Build/Products/Debug-iphonesimulator/Nexus.app"
-  capture ai home
+  capture search home
   capture review home
   capture record home
   if [[ "$style" == "light" ]]; then
-    capture ai model
-    capture ai mode
+    capture search model
+    capture search mode
     capture review mode
-    capture ai answer
+    capture search answer
     xcrun simctl terminate "$id" "$bundle" || true
+    xcrun simctl privacy "$id" grant microphone "$bundle"
+    xcrun simctl privacy "$id" revoke speech-recognition "$bundle" || true
     xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
       -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$work/Derived" \
       -parallel-testing-enabled NO test || result=$?
-    capture ai typing
+    capture search typing
+    capture review history
+    capture record saved
   fi
   xcrun simctl shutdown "$id"
   style=dark

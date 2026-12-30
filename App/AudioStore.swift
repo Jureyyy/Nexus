@@ -15,6 +15,8 @@ struct Clip: Codable, Identifiable {
 final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAudioRecorderDelegate {
     @Published private(set) var items: [Clip] = []
     @Published private(set) var active = false
+    @Published private(set) var paused = false
+    @Published private(set) var processingID: UUID?
     @Published private(set) var busy = false
     @Published private(set) var playing: UUID?
     @Published var notice: String?
@@ -52,7 +54,19 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     }
 
     func toggle() {
-        if active { stop(); return }
+        if let capture = recorder {
+            if paused {
+                guard capture.record() else {
+                    notice = "无法继续录音，请先保存当前内容。"
+                    return
+                }
+                paused = false
+            } else {
+                capture.pause()
+                paused = true
+            }
+            return
+        }
         guard ready, !busy, permissionTask == nil else { return }
         stopPlayback()
         permissionTask = Task {
@@ -73,12 +87,18 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
                 current = id
                 recorder = capture
                 started = .now
+                paused = false
                 active = true
             } catch {
                 notice = "无法开始录音：" + error.localizedDescription
                 releaseSession()
             }
         }
+    }
+
+    var elapsed: String {
+        let seconds = Int(recorder?.currentTime ?? 0)
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
     private func releaseSession() {
@@ -92,6 +112,7 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         current = nil
         recorder = nil
         active = false
+        paused = false
         capture.stop()
         releaseSession()
         let clip = Clip(id: id,date: started)
@@ -112,8 +133,9 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     func process(_ clip: Clip) {
         guard !busy, !active else { return }
         busy = true
+        processingID = clip.id
         Task {
-            defer { busy = false }
+            defer { busy = false; processingID = nil }
             var updated = clip
             do {
                 updated.transcript = try await transcribe(url(clip.id))
@@ -160,7 +182,7 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         throw CocoaError(.fileReadUnknown)
     }
 
-    private func stopPlayback() {
+    func stopPlayback() {
         guard player != nil else { return }
         player?.stop()
         player = nil

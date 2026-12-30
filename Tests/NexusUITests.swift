@@ -2,35 +2,47 @@ import XCTest
 
 final class NexusUITests: XCTestCase {
     @MainActor
-    func testNavigation() {
+    private func launch(_ mode: String = "search") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-mode", "ai"]
+        app.launchArguments = ["-mode",mode]
         app.launch()
-        func tap(_ id: String) {
-            let button = app.buttons[id].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 8),id)
-            button.tap()
-        }
-        tap("modelButton")
-        tap("select-Nexus")
+        return app
+    }
+
+    @MainActor
+    private func tap(_ app: XCUIApplication,_ id: String) {
+        let button = app.buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 8),id)
+        button.tap()
+    }
+
+    @MainActor
+    func testEmptyAndNavigation() {
+        let app = launch()
+        tap(app,"modelButton")
+        tap(app,"select-Nexus")
         XCTAssertEqual(app.buttons["modelButton"].label, "模型 Nexus")
-        tap("切换模式")
-        tap("showReview")
-        tap("tab-record")
-        XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5), app.debugDescription)
-        tap("tab-review")
-        tap("切换模式")
-        tap("showAI")
+        tap(app,"切换模式")
+        XCTAssertTrue(app.buttons["showAI"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["切换模式"].exists)
+        tap(app,"showAI")
+        XCTAssertTrue(app.buttons["tab-record"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["存款利息"].exists)
+        let left = app.buttons["tab-review"]
+        let right = app.buttons["tab-record"]
+        left.press(forDuration: 0.2, thenDragTo: right)
+        XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5),app.debugDescription)
+        right.press(forDuration: 0.2, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 5))
+        tap(app,"切换模式")
+        tap(app,"showSearch")
         XCTAssertTrue(app.buttons["modelButton"].waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testDraft() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-mode", "ai"]
-        app.launch()
+    func testHistory() {
+        let app = launch()
         let draft = app.descendants(matching: .any)["draft"].firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 5))
         draft.tap()
@@ -38,10 +50,35 @@ final class NexusUITests: XCTestCase {
             let onboarding = process.buttons["Continue"].firstMatch
             if onboarding.waitForExistence(timeout: 2) { onboarding.tap() }
         }
-        draft.typeText("!")
-        app.buttons["发送"].firstMatch.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
-        app.alerts.firstMatch.buttons.firstMatch.tap()
-        XCTAssertTrue((draft.value as? String)?.contains("!") == true)
+        draft.typeText("Nexus history")
+        tap(app,"发送")
+        XCTAssertTrue(app.staticTexts["Nexus history"].waitForExistence(timeout: 5))
+        app.terminate()
+        let review = launch("review")
+        tap(review,"questionCard")
+        XCTAssertTrue(review.staticTexts["Nexus history"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPhotoPicker() {
+        let app = launch()
+        tap(app,"addPhoto")
+        let picker = app.buttons.matching(NSPredicate(format: "label IN %@",["Cancel","Close","取消","关闭"])).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 8) || app.collectionViews.firstMatch.exists, app.debugDescription)
+    }
+
+    @MainActor
+    func testRecording() {
+        let app = launch("record")
+        tap(app,"recordToggle")
+        let save = app.buttons["saveRecording"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8),app.debugDescription)
+        tap(app,"recordToggle")
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 4))
+        tap(app,"recordToggle")
+        XCTAssertTrue(app.staticTexts["正在录音"].waitForExistence(timeout: 4))
+        save.tap()
+        tap(app,"recordingCard")
+        XCTAssertTrue(app.staticTexts["转录文字"].waitForExistence(timeout: 5))
     }
 }

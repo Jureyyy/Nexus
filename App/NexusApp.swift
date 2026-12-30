@@ -7,29 +7,30 @@ struct NexusApp: App {
     }
 }
 
-enum Mode: String { case ai, review, record }
+enum Mode: String { case search, review, record }
 enum Popup { case mode, model }
 
 struct NexusRoot: View {
-    @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .ai
+    @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .search
     @AppStorage("model") var model = "Nexus mini"
     @State private var popup: Popup?
+    @StateObject private var history = SearchHistory()
     @StateObject private var audio = AudioStore()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
-    private var ai: Bool { mode == .ai }
+    private var searching: Bool { mode == .search }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
 
                 VStack(spacing: 17) {
-                    header
-                    if ai {
-                        ChatView()
+                    header.opacity(popup == .mode ? 0 : 1).accessibilityHidden(popup == .mode)
+                    if searching {
+                        ChatView(history: history)
                     } else {
-                        ReviewView(mode: $mode, audio: audio)
+                        ReviewView(mode: $mode, audio: audio, history: history)
                     }
                 }
                 if let popup {
@@ -70,6 +71,9 @@ struct NexusRoot: View {
         .alert("记录", isPresented: Binding(get: { audio.notice != nil }, set: { if !$0 { audio.notice = nil } })) {
             Button("好") { audio.notice = nil }
         } message: { Text(audio.notice ?? "") }
+        .alert("回顾", isPresented: Binding(get: { history.error != nil }, set: { if !$0 { history.error = nil } })) {
+            Button("好") { history.error = nil }
+        } message: { Text(history.error ?? "") }
     }
 
     @ViewBuilder private var backdrop: some View {
@@ -88,12 +92,12 @@ struct NexusRoot: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 popup = .mode
             } label: {
-                Image(ai ? "StarWhite" : "StarBlack").frame(width: 48,height: 48)
-                    .background(ai ? Palette.pink : Palette.blue, in: Circle())
+                Image(searching ? "StarWhite" : "StarBlack").frame(width: 48,height: 48)
+                    .background(searching ? Palette.pink : Palette.blue, in: Circle())
                     .shadow(color: .black.opacity(0.1), radius: 16, y: 3)
             }.accessibilityLabel("切换模式")
             Spacer()
-            if ai {
+            if searching {
                 Button { popup = .model } label: {
                     HStack(spacing: 6) {
                         Text(model).lineLimit(1).minimumScaleFactor(0.72)
@@ -108,27 +112,27 @@ struct NexusRoot: View {
 
     private var picker: some View {
         HStack(spacing: 11) {
-            ForEach([Mode.review, .ai], id: \.self) { option in
-                let target = (option == .review) == ai
+            ForEach([Mode.search, .review], id: \.self) { option in
+                let target = (option == .search) == searching
                 Button {
                     mode = option
                     popup = nil
                 } label: {
                     VStack(spacing: 16) {
-                        Text(option == .review ? "Nexus\nSearch" : "Nexus AI")
+                        Text(option == .search ? "Nexus\nSearch" : "Nexus AI")
                             .multilineTextAlignment(.center).font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .foregroundStyle(target && ai ? Color.white : Color.black)
+                            .foregroundStyle(target && searching ? Color.white : Color.black)
                             .frame(maxWidth: .infinity).frame(height: 110)
                             .background {
-                                if target { (ai ? Palette.pink : Palette.blue) }
+                                if target { (searching ? Palette.pink : Palette.blue) }
                                 else { Color(white: 0.88) }
                             }.clipShape(.rect(cornerRadius: 15))
                         if target {
-                            Image(ai ? "PinkCircle" : "BlueCircle").overlay { Image(ai ? "WhiteCheck" : "BlackCheck") }
+                            Image(searching ? "PinkCircle" : "BlueCircle").overlay { Image(searching ? "WhiteCheck" : "BlackCheck") }
                         } else { Image("Ring") }
                     }
                 }
-                .accessibilityIdentifier(option == .review ? "showReview" : "showAI")
+                .accessibilityIdentifier(option == .search ? "showSearch" : "showAI")
             }
         }.padding(11).padding(.bottom,5).frame(maxWidth: 321).panel(25)
     }

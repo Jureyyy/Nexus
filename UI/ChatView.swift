@@ -1,69 +1,105 @@
 import SwiftUI
+import PhotosUI
 
 struct ChatView: View {
+    @ObservedObject var history: SearchHistory
     @AppStorage("draft") private var draft = ""
-    @AppStorage("lastQuestion") private var question = ""
     @FocusState private var editing: Bool
-    @State private var unavailable = false
     @State private var copied = false
-    private let answer = "Nexus AI是由岛屿工作室所设计的为Nexus UI打造的智能体。你可以使用此AI进行问答、图片编辑、识图以及转录等智能体验。"
+    @State private var selected: PhotosPickerItem?
+    @State private var loading = false
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var latest: SearchEntry? {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["NEXUS_POPUP"] == "answer" {
+            return SearchEntry(id: UUID(),date: .now,question: "什么是Nexus AI？",hasPhoto: false)
+        }
+        #endif
+        return history.entries.first
+    }
 
     var body: some View {
         VStack(spacing: 10) {
             ScrollView {
-                if !question.isEmpty {
+                if let item = latest {
                     VStack(alignment: .leading, spacing: 22) {
-                        Text(question).frame(maxWidth: .infinity, alignment: .trailing)
+                        if item.hasPhoto {
+                            LocalPhoto(url: history.photo(item)).scaledToFit().frame(maxHeight: 210)
+                                .clipShape(.rect(cornerRadius: 20)).frame(maxWidth: .infinity,alignment: .trailing)
+                        }
+                        if !item.question.isEmpty {
+                            Text(item.question).frame(maxWidth: .infinity, alignment: .trailing)
+                        }
                         HStack(alignment: .top, spacing: 8) {
                             Image("Answer").accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(answer).textSelection(.enabled)
-                                HStack(spacing: 0) {
-                                    Button { draft = question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
-                                    Button {
-                                        UIPasteboard.general.string = answer
-                                        copied = true
-                                    } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
-                                    ShareLink(item: answer) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
-                                }.padding(.leading,-8).opacity(0.55)
-                                Text(copied ? "已复制" : "本地示例 · 在线服务尚未配置").font(.caption).foregroundStyle(.secondary)
+                                Text(item.response).textSelection(.enabled)
+                                if item.example {
+                                    HStack(spacing: 0) {
+                                        Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
+                                        Button {
+                                            UIPasteboard.general.string = item.response
+                                            copied = true
+                                        } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
+                                        ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
+                                    }.padding(.leading,-8).opacity(0.55)
+                                    Text(copied ? "已复制" : "本地示例 · 在线服务尚未配置").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }.padding(.leading,12).padding(.trailing,22).padding(.top,10)
                 }
             }.scrollDismissesKeyboard(.interactively)
                 .contentShape(Rectangle()).onTapGesture { editing = false }
+            if loading { ProgressView("正在读取照片") }
+            if let data = history.attachment, let image = UIImage(data: data) {
+                HStack {
+                    Image(uiImage: image).resizable().scaledToFill().frame(width: 74,height: 74).clipShape(.rect(cornerRadius: 16))
+                    Text("仅保存在本机").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button { history.attachment = nil } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44,height: 44)
+                    }.accessibilityLabel("移除照片")
+                }.padding(.horizontal,10)
+            }
             HStack(spacing: 5) {
                 TextField("Ask Nexus for help.", text: $draft, axis: .vertical)
                     .lineLimit(1...5).focused($editing).padding(.leading,18)
                     .accessibilityIdentifier("draft")
-                Glyph("Add").frame(width: 42,height: 42).background(.primary.opacity(0.11),in: Circle())
-                    .accessibilityLabel("附件，暂未开放")
-                if !trimmed.isEmpty {
+                PhotosPicker(selection: $selected, matching: .images) {
+                    Glyph("Add").frame(width: 42,height: 42).background(.primary.opacity(0.11),in: Circle())
+                }.accessibilityLabel("选择照片").accessibilityIdentifier("addPhoto").disabled(loading)
+                if !trimmed.isEmpty || history.attachment != nil {
                     Button {
-                        guard ["什么是Nexus AI？","什么是Nexus AI?","什么是Nexus AI"].contains(trimmed) else {
-                            unavailable = true
-                            return
-                        }
-                        question = trimmed
+                        guard history.submit(trimmed) != nil else { return }
                         copied = false
                         draft = ""
                         editing = false
                     } label: {
                         Image("Send").rotationEffect(.degrees(180)).frame(width: 42,height: 42).background(Palette.pink,in: Circle())
-                    }.accessibilityLabel("发送")
+                    }.accessibilityLabel("发送").disabled(loading)
                 }
             }.padding(10).panel(32)
         }
         .font(.system(size: 16,design: .rounded))
+        .task(id: selected) {
+            guard let selected else { return }
+            loading = true
+            defer { loading = false; self.selected = nil }
+            do {
+                guard let data = try await selected.loadTransferable(type: Data.self),
+                      let image = await Task.detached(operation: { SearchHistory.resized(data,limit: 2048) }).value
+                else { throw CocoaError(.fileReadCorruptFile) }
+                if !Task.isCancelled { history.attachment = image }
+            } catch {
+                if !Task.isCancelled { history.error = "照片读取失败，请重新选择。" }
+            }
+        }
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
             if ProcessInfo.processInfo.environment["NEXUS_POPUP"] == "typing" { editing = true }
         }
         #endif
-        .alert("在线服务尚未配置", isPresented: $unavailable) {
-            Button("好") {}
-        } message: { Text("内容已留在本机。可输入“什么是Nexus AI？”查看本地示例。") }
     }
 }
