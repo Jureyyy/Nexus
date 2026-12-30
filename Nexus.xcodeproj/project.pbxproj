@@ -4,9 +4,18 @@
  classes = {};
  objectVersion = 56;
  objects = {
+  AB0000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AudioStore.swift; sourceTree = "<group>"; };
+  AB0000000000000000000031 = {isa = PBXBuildFile; fileRef = AB0000000000000000000021; };
+  AB0000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI/ChatView.swift; sourceTree = "<group>"; };
+  AB0000000000000000000032 = {isa = PBXBuildFile; fileRef = AB0000000000000000000022; };
+  AB0000000000000000000023 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI/ReviewView.swift; sourceTree = "<group>"; };
+  AB0000000000000000000033 = {isa = PBXBuildFile; fileRef = AB0000000000000000000023; };
+  AB0000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+  AB0000000000000000000034 = {isa = PBXBuildFile; fileRef = AB0000000000000000000024; };
+
   AB0000000000000000000001 = {isa = PBXProject; buildConfigurationList = AB0000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base, "zh-Hans"); mainGroup = AB0000000000000000000003; productRefGroup = AB0000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (AB0000000000000000000005,); };
   AB0000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000006, AB0000000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000008, AB0000000000000000000009, AB0000000000000000000010, AB0000000000000000000004); sourceTree = "<group>"; };
+  AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000021, AB0000000000000000000022, AB0000000000000000000023, AB0000000000000000000024, AB0000000000000000000008, AB0000000000000000000009, AB0000000000000000000010, AB0000000000000000000004); sourceTree = "<group>"; };
   AB0000000000000000000004 = {isa = PBXGroup; children = (AB0000000000000000000011,); name = Products; sourceTree = "<group>"; };
   AB0000000000000000000005 = {
    isa = PBXNativeTarget;
@@ -22,13 +31,13 @@
   AB0000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; name = Debug; };
   AB0000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; CLANG_ENABLE_MODULES = YES; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
   AB0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/NexusApp.swift; sourceTree = "<group>"; };
-  AB0000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI/BuildCheckView.swift; sourceTree = "<group>"; };
+  AB0000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI/Style.swift; sourceTree = "<group>"; };
   AB0000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Nexus.xcconfig; sourceTree = "<group>"; };
   AB0000000000000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Nexus.app; sourceTree = BUILT_PRODUCTS_DIR; };
   AB0000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000016, AB0000000000000000000017); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  AB0000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000018, AB0000000000000000000019); runOnlyForDeploymentPostprocessing = 0; };
+  AB0000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000031, AB0000000000000000000032, AB0000000000000000000033, AB0000000000000000000018, AB0000000000000000000019); runOnlyForDeploymentPostprocessing = 0; };
   AB0000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-  AB0000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  AB0000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000034,); runOnlyForDeploymentPostprocessing = 0; };
   AB0000000000000000000016 = {isa = XCBuildConfiguration; baseConfigurationReference = AB0000000000000000000010; buildSettings = {}; name = Debug; };
   AB0000000000000000000017 = {isa = XCBuildConfiguration; baseConfigurationReference = AB0000000000000000000010; buildSettings = {}; name = Release; };
   AB0000000000000000000018 = {isa = PBXBuildFile; fileRef = AB0000000000000000000008; };

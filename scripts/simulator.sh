@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p out/screens
+work="$(mktemp -d)"
+xcodebuild -version
+xcrun simctl list devices available | grep 'iPhone' | head -40 || true
+python3 - <<'PY' > "$work/devices"
+import json, subprocess
+devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
+for runtime in sorted(devices,reverse=True):
+    if '.iOS-26-' not in runtime: continue
+    phones=[p for p in devices[runtime] if p['name'].startswith('iPhone')]
+    if len(phones)<2: continue
+    for p in [next((p for p in phones if p['name'] in ('iPhone 17 Pro','iPhone 16 Pro')),phones[0]),
+              next((p for p in phones if 'Max' in p['name']),phones[-1])]:
+        print(p['udid'])
+    break
+PY
+test -s "$work/devices"
+xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug -sdk iphonesimulator \
+  -destination "platform=iOS Simulator,id=$(head -1 "$work/devices")" -derivedDataPath "$work/Derived" build
+bundle=com.islandstudio.nexus
+capture() {
+  local mode="$1" state="$2" question="" draft=""
+  if [[ "$state" == "answer" ]]; then question="什么是Nexus AI？"; fi
+  if [[ "$state" == "typing" ]]; then draft="什么是Nexus AI？"; fi
+  SIMCTL_CHILD_NEXUS_POPUP="$state" xcrun simctl launch --terminate-running-process "$id" "$bundle" \
+    -mode "$mode" -lastQuestion "$question" -draft "$draft"
+  sleep 3
+  xcrun simctl io "$id" screenshot "out/screens/$style-$mode-$state.png"
+}
+style=light
+while read -r id; do
+  echo "Testing $id $style"
+  xcrun simctl bootstatus "$id" -b
+  xcrun simctl ui "$id" appearance "$style"
+  xcrun simctl install "$id" "$work/Derived/Build/Products/Debug-iphonesimulator/Nexus.app"
+  capture ai home
+  capture review home
+  capture record home
+  if [[ "$style" == "light" ]]; then
+    capture ai model
+    capture ai mode
+    capture review mode
+    capture ai answer
+    capture ai typing
+  fi
+  xcrun simctl shutdown "$id"
+  style=dark
+done < "$work/devices"

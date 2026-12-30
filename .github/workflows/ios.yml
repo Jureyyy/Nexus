@@ -19,12 +19,19 @@ jobs:
           set -eo pipefail
           mkdir -p out
           bash scripts/package.sh 2>&1 | tee out/build.log
+      - name: Simulator launch checks
+        shell: bash
+        run: |
+          set -eo pipefail
+          bash scripts/simulator.sh 2>&1 | tee out/simulator.log
       - name: Retain build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: out/build.log
+          path: |
+            out/*.log
+            out/screens/
           retention-days: 5
       - name: Publish verified package
         uses: actions/upload-artifact@v4
