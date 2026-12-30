@@ -42,16 +42,16 @@ struct ReviewView: View {
                     .offset(x: dragging ?? (recording ? 75 : 0))
                     .animation(reduceMotion || dragging != nil ? nil : .snappy(duration: 0.22),value: dragging)
             }
-            .contentShape(Capsule())
-            .simultaneousGesture(DragGesture(minimumDistance: 5, coordinateSpace: .local)
+            .padding(5).panel(32)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .updating($dragging) { value, offset, _ in
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    offset = min(75,max(0,value.location.x - 37.5))
+                    offset = min(75,max(0,value.location.x - 42.5))
                 }.onEnded { value in
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    mode = value.location.x >= 75 ? .record : .review
+                    guard abs(value.translation.height) < 44 || abs(value.translation.width) > abs(value.translation.height) else { return }
+                    mode = value.location.x >= 80 ? .record : .review
                 })
-            .padding(5).panel(32).frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity)
             if recording {
                 Button { audio.toggle() } label: {
                     Group {
@@ -68,13 +68,15 @@ struct ReviewView: View {
     }
 
     private func tab(_ page: Mode,_ label: String,_ selected: String,_ other: String) -> some View {
-        Button { mode = page } label: {
-            VStack(spacing: 2) {
-                if page == mode { Image(selected).frame(height: 29) }
-                else { Glyph(other).frame(height: 29) }
-                Text(label).font(.system(size: 10)).foregroundStyle(page == mode ? (recording ? Color.cyan : .pink) : Color.primary)
-            }.frame(width: 75,height: 53).contentShape(Rectangle())
-        }.accessibilityAddTraits(page == mode ? .isSelected : [])
+        VStack(spacing: 2) {
+            if page == mode { Image(selected).frame(height: 29) }
+            else { Glyph(other).frame(height: 29) }
+            Text(label).font(.system(size: 10)).foregroundStyle(page == mode ? (recording ? Color.cyan : .pink) : Color.primary)
+        }.frame(width: 75,height: 53)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(page == mode ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { mode = page }
             .accessibilityIdentifier("tab-" + page.rawValue)
     }
 
@@ -138,7 +140,7 @@ struct ReviewView: View {
     private func card(_ title: String,_ preview: String,_ date: Date) -> some View {
         VStack(spacing: 0) {
             Text(title).font(.system(size: 24,weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
-            Text(preview).font(.system(size: 15)).foregroundStyle(.secondary).padding(.top,15)
+            Text(preview).font(.system(size: 15)).minimumScaleFactor(0.88).foregroundStyle(.secondary).padding(.top,15)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,alignment: .topLeading)
             Text(date,style: .time).font(.system(size: 14,weight: .medium)).foregroundStyle(.secondary).padding(.top,8)
         }.padding(.horizontal,17).padding(.top,18).padding(.bottom,12)

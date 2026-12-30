@@ -27,13 +27,17 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["showAI"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["切换模式"].exists)
         tap(app,"showAI")
-        XCTAssertTrue(app.buttons["tab-record"].waitForExistence(timeout: 5))
+        let left = app.descendants(matching: .any)["tab-review"].firstMatch
+        let right = app.descendants(matching: .any)["tab-record"].firstMatch
+        XCTAssertTrue(right.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["存款利息"].exists)
-        let left = app.buttons["tab-review"]
-        let right = app.buttons["tab-record"]
         left.press(forDuration: 0.2, thenDragTo: right)
         XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5),app.debugDescription)
         right.press(forDuration: 0.2, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 5))
+        right.tap()
+        XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5))
+        left.tap()
         XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 5))
         tap(app,"切换模式")
         tap(app,"showSearch")
