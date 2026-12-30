@@ -29,7 +29,7 @@ struct NexusRoot: View {
                     if popup == .mode {
                         Color.clear.frame(height: 48).accessibilityHidden(true)
                     } else {
-                        header.transition(.identity)
+                        header.transition(.identity).zIndex(2)
                     }
                     if searching {
                         ChatView(history: history)
@@ -66,11 +66,12 @@ struct NexusRoot: View {
         #endif
         .buttonStyle(.plain)
         .onChange(of: phase) { _, next in
-            if next == .background { audio.stop() }
+            if next == .background { audio.suspend() }
         }
         .onChange(of: mode) { _, next in
             UserDefaults.standard.set(next.rawValue, forKey: "mode")
-            if next != .record { audio.stop() }
+            if next == .search { audio.suspend() }
+            else if next == .review { audio.stopPlayback() }
         }
         .alert("记录", isPresented: Binding(get: { audio.notice != nil }, set: { if !$0 { audio.notice = nil } })) {
             Button("好") { audio.notice = nil }

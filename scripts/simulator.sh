@@ -49,7 +49,21 @@ while read -r id <&3; do
     xcrun simctl privacy "$id" revoke speech-recognition "$bundle" || true
     xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
       -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$work/Derived" \
-      -parallel-testing-enabled NO test || result=$?
+      -resultBundlePath "$work/Nexus.xcresult" -parallel-testing-enabled NO test || result=$?
+    if xcrun xcresulttool export attachments --path "$work/Nexus.xcresult" --output-path "$work/attachments"; then
+      python3 - "$work/attachments" <<'PY'
+import json, pathlib, shutil, sys
+root = pathlib.Path(sys.argv[1])
+manifest = root / "manifest.json"
+if manifest.exists():
+    for test in json.loads(manifest.read_text()):
+        for item in test.get("attachments", []):
+            for label in ("paused-review", "paused-record", "review-fade"):
+                if label in item.get("suggestedHumanReadableName", ""):
+                    src = root / item["exportedFileName"]
+                    shutil.copyfile(src, "out/screens/" + label + src.suffix)
+PY
+    fi
     capture search typing
     capture review history
     capture record saved

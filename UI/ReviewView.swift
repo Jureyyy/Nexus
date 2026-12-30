@@ -11,15 +11,34 @@ struct ReviewView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     private var recording: Bool { mode == .record }
+    private var highlighted: Mode {
+        guard let dragging else { return mode }
+        return dragging >= 37.5 ? .record : .review
+    }
     private let columns = [GridItem(.flexible(),spacing: 16), GridItem(.flexible())]
 
     var body: some View {
-        ScrollView {
-            if recording { recordings } else { questions }
+        VStack(spacing: 0) {
+            if audio.active { captureStatus.padding(.bottom, 14).zIndex(1) }
+            ScrollView {
+                Group {
+                    if recording { recordings } else { questions }
+                }.padding(.top, 38)
+            }
+            .scrollIndicators(.hidden)
+            .contentMargins(.bottom, 90, for: .scrollContent)
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.14), .black.opacity(0.55),
+                                            .black.opacity(0.9), .black],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 38)
+                    Color.black
+                }
+            }
+            .padding(.top, -38)
         }
         .frame(maxWidth: .infinity,maxHeight: .infinity)
-        .scrollIndicators(.hidden)
-        .contentMargins(.bottom, 90, for: .scrollContent)
         .overlay(alignment: .bottom) { bar }
         .sheet(item: $selected, onDismiss: { audio.stopPlayback() }) { clip in
             RecordingDetails(audio: audio, id: clip.id)
@@ -30,6 +49,25 @@ struct ReviewView: View {
         .sheet(item: $renaming) { clip in RenameClip(audio: audio, clip: clip) }
     }
 
+    private var captureStatus: some View {
+        HStack(spacing: 9) {
+            Circle().fill(audio.paused ? Color.orange : .red).frame(width: 9)
+            Text(audio.paused ? "已暂停" : "正在录音").lineLimit(1).minimumScaleFactor(0.75)
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                Text(audio.elapsed).monospacedDigit()
+            }
+            Spacer(minLength: 0)
+            Button { audio.toggle() } label: {
+                Image(systemName: audio.paused ? "play.fill" : "pause.fill")
+                    .frame(width: 44,height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(audio.paused ? "继续录音" : "暂停录音")
+            .accessibilityIdentifier("sessionToggle")
+            Button("保存") { audio.stop() }.fontWeight(.semibold)
+                .frame(minWidth: 44,minHeight: 44).accessibilityIdentifier("saveRecording")
+        }.padding(.horizontal,14).panel(22)
+    }
+
     private var bar: some View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
@@ -38,11 +76,15 @@ struct ReviewView: View {
             }
             .frame(width: 150,height: 53)
             .background(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.085)).frame(width: 75,height: 53)
+                GlassSelection(dragging: dragging != nil, reduceMotion: reduceMotion,
+                               isRecord: highlighted == .record)
                     .offset(x: dragging ?? (recording ? 75 : 0))
-                    .animation(reduceMotion || dragging != nil ? nil : .snappy(duration: 0.22),value: dragging)
+                    .animation(reduceMotion || dragging != nil ? nil : .spring(duration: 0.34,bounce: 0.23),value: dragging)
             }
-            .padding(5).panel(32)
+            .padding(5)
+            .background(.ultraThinMaterial,in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.65),lineWidth: 0.8).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.07),radius: 12,y: 3)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .updating($dragging) { value, offset, _ in
@@ -69,9 +111,9 @@ struct ReviewView: View {
 
     private func tab(_ page: Mode,_ label: String,_ selected: String,_ other: String) -> some View {
         VStack(spacing: 2) {
-            if page == mode { Image(selected).frame(height: 29) }
+            if page == highlighted { Image(selected).frame(height: 29) }
             else { Glyph(other).frame(height: 29) }
-            Text(label).font(.system(size: 10)).foregroundStyle(page == mode ? (recording ? Color.cyan : .pink) : Color.primary)
+            Text(label).font(.system(size: 10)).foregroundStyle(page == highlighted ? (page == .record ? Color.cyan : .pink) : Color.primary)
         }.frame(width: 75,height: 53)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
@@ -106,43 +148,50 @@ struct ReviewView: View {
 
     private var recordings: some View {
         VStack(alignment: .leading,spacing: 16) {
-            if audio.active {
-                HStack {
-                    Circle().fill(audio.paused ? Color.orange : .red).frame(width: 10)
-                    Text(audio.paused ? "已暂停" : "正在录音")
-                    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                        Text(audio.elapsed).monospacedDigit()
-                    }
-                    Spacer()
-                    Button("保存") { audio.stop() }.fontWeight(.semibold)
-                        .frame(minWidth: 48,minHeight: 44).accessibilityIdentifier("saveRecording")
-                }.padding(.horizontal,16).panel(22)
-            }
             LazyVGrid(columns: columns,spacing: 16) {
                 if audio.items.isEmpty {
                     card("留下想法","为那些一闪而过的瞬间留下痕迹。你可以通过底部录音按钮记录会议、课堂和秘密事情。Nexus AI会为你生成总结，且不会将任何信息传至云端处理，意味着你可以离线使用。",.now)
                 }
                 ForEach(audio.items) { item in
-                    Button { selected = item } label: {
-                        card(item.title,
-                             audio.processingID == item.id ? "正在本机处理…" : item.summary.isEmpty ? "轻点查看录音与转录" : item.summary,
-                             item.date)
-                    }.accessibilityIdentifier("recordingCard")
+                    ZStack(alignment: .bottomTrailing) {
+                        Button { selected = item } label: {
+                            card(item.title, preview(item), item.date, saved: true)
+                        }.accessibilityIdentifier("recordingCard")
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button("重命名", systemImage: "pencil") { renaming = item }
                         }
+                        Button { audio.play(item) } label: {
+                            Image(systemName: audio.playing == item.id ? "stop.circle" : "play.circle")
+                                .font(.system(size: 29,weight: .regular))
+                                .frame(width: 44,height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(audio.playing == item.id ? "停止播放" : "播放录音")
+                        .accessibilityIdentifier("cardPlayback")
+                        .disabled(audio.active && !audio.paused)
+                        .padding(.trailing,9).padding(.bottom,5)
+                    }
                 }
             }
         }.padding(.vertical,1)
     }
 
-    private func card(_ title: String,_ preview: String,_ date: Date) -> some View {
+    private func preview(_ item: Clip) -> String {
+        if !item.transcript.isEmpty { return String(item.transcript.prefix(320)) }
+        if audio.processingID == item.id { return "正在本机转录…" }
+        return "暂无转录文字，轻点查看详情。"
+    }
+
+    private func card(_ title: String,_ preview: String,_ date: Date, saved: Bool = false) -> some View {
         VStack(spacing: 0) {
             Text(title).font(.system(size: 24,weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
-            Text(preview).font(.system(size: 15)).minimumScaleFactor(0.88).foregroundStyle(.secondary).padding(.top,15)
+            Text(preview).font(.system(size: 15)).minimumScaleFactor(saved ? 1 : 0.88)
+                .lineLimit(saved ? 7 : nil).truncationMode(.tail).foregroundStyle(.secondary).padding(.top,15)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,alignment: .topLeading)
-            Text(date,style: .time).font(.system(size: 14,weight: .medium)).foregroundStyle(.secondary).padding(.top,8)
+            Text(date,style: .time).font(.system(size: 14,weight: .medium)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.75).padding(.trailing,saved ? 36 : 0)
+                .frame(maxWidth: .infinity,alignment: saved ? .leading : .center)
+                .padding(.vertical,saved ? 6 : 0).padding(.top,8)
         }.padding(.horizontal,17).padding(.top,18).padding(.bottom,12)
             .frame(maxWidth: .infinity).frame(height: 254)
             .background {
@@ -179,7 +228,7 @@ private struct RecordingDetails: View {
                         Text(item.date.formatted()).foregroundStyle(.secondary)
                         Button { audio.play(item) } label: {
                             Label(audio.playing == id ? "停止播放" : "播放录音", systemImage: audio.playing == id ? "stop.circle" : "play.circle")
-                        }.buttonStyle(.bordered).disabled(audio.active)
+                        }.buttonStyle(.bordered).disabled(audio.active && !audio.paused)
                         if !item.summary.isEmpty { Text("摘要").font(.headline); Text(item.summary) }
                         Text("转录文字").font(.headline)
                         if audio.processingID == id { ProgressView("正在本机处理") }

@@ -2,6 +2,14 @@ import XCTest
 
 final class NexusUITests: XCTestCase {
     @MainActor
+    private func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
     private func launch(_ mode: String = "search") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -79,9 +87,25 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 8),app.debugDescription)
         tap(app,"recordToggle")
         XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 4))
-        tap(app,"recordToggle")
+        tap(app,"tab-review")
+        XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["已暂停"].exists)
+        XCTAssertTrue(save.exists)
+        screenshot("paused-review")
+        tap(app,"tab-record")
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["recordingCard"].exists)
+        screenshot("paused-record")
+        tap(app,"tab-review")
+        tap(app,"sessionToggle")
+        XCTAssertTrue(app.staticTexts["正在录音"].waitForExistence(timeout: 4))
+        tap(app,"tab-record")
         XCTAssertTrue(app.staticTexts["正在录音"].waitForExistence(timeout: 4))
         save.tap()
+        tap(app,"cardPlayback")
+        XCTAssertEqual(app.buttons["cardPlayback"].label, "停止播放")
+        tap(app,"cardPlayback")
+        XCTAssertEqual(app.buttons["cardPlayback"].label, "播放录音")
         tap(app,"recordingCard")
         XCTAssertTrue(app.staticTexts["转录文字"].waitForExistence(timeout: 5))
         tap(app,"renameClip")
@@ -97,5 +121,27 @@ final class NexusUITests: XCTestCase {
         let reopened = launch("record")
         tap(reopened,"recordingCard")
         XCTAssertTrue(reopened.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testTopFade() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-mode","search","-draft","Nexus Review - SwiftUI Liquid Glass"]
+        app.launch()
+        for _ in 0..<14 {
+            if !app.buttons["发送"].exists {
+                let draft = app.descendants(matching: .any)["draft"].firstMatch
+                draft.tap()
+                draft.typeText("Nexus Review - SwiftUI Liquid Glass")
+            }
+            app.buttons["发送"].tap()
+        }
+        tap(app,"切换模式")
+        tap(app,"showAI")
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 4))
+        scroll.swipeUp()
+        screenshot("review-fade")
     }
 }
