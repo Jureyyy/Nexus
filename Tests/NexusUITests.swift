@@ -82,11 +82,24 @@ final class NexusUITests: XCTestCase {
     @MainActor
     func testRecording() {
         let app = launch("record")
+        func seconds(_ name: String) -> Int {
+            let field = app.staticTexts[name]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            let values = field.label.split(separator: ":").compactMap { Int($0) }
+            XCTAssertEqual(values.count, 2)
+            return values.reduce(0) { $0 * 60 + $1 }
+        }
         tap(app,"recordToggle")
         let save = app.buttons["saveRecording"]
         XCTAssertTrue(save.waitForExistence(timeout: 8),app.debugDescription)
         tap(app,"recordToggle")
         XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 4))
+        let first = seconds("elapsed")
+        XCTAssertGreaterThan(first,0)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 6))
+        XCTAssertEqual(seconds("elapsed"),first)
         tap(app,"tab-review")
         XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["已暂停"].exists)
@@ -101,6 +114,15 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["正在录音"].waitForExistence(timeout: 4))
         tap(app,"tab-record")
         XCTAssertTrue(app.staticTexts["正在录音"].waitForExistence(timeout: 4))
+        tap(app,"recordToggle")
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 4))
+        let combined = seconds("elapsed")
+        XCTAssertGreaterThan(combined,first)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 6))
+        XCTAssertEqual(seconds("elapsed"),combined)
+        screenshot("restored-record")
         save.tap()
         tap(app,"cardPlayback")
         XCTAssertEqual(app.buttons["cardPlayback"].label, "停止播放")
@@ -108,6 +130,10 @@ final class NexusUITests: XCTestCase {
         XCTAssertEqual(app.buttons["cardPlayback"].label, "播放录音")
         tap(app,"recordingCard")
         XCTAssertTrue(app.staticTexts["转录文字"].waitForExistence(timeout: 5))
+        let finalSeconds = seconds("savedDuration")
+        print("Recording recovery: first=\(first), resumed=\(combined), saved=\(finalSeconds)")
+        XCTAssertGreaterThan(finalSeconds,first)
+        XCTAssertLessThanOrEqual(abs(finalSeconds - combined),1)
         tap(app,"renameClip")
         let field = app.textFields["clipName"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))

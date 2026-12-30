@@ -54,7 +54,7 @@ struct ReviewView: View {
             Circle().fill(audio.paused ? Color.orange : .red).frame(width: 9)
             Text(audio.paused ? "已暂停" : "正在录音").lineLimit(1).minimumScaleFactor(0.75)
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                Text(audio.elapsed).monospacedDigit()
+                Text(audio.elapsed).monospacedDigit().accessibilityIdentifier("elapsed")
             }
             Spacer(minLength: 0)
             Button { audio.toggle() } label: {
@@ -63,28 +63,25 @@ struct ReviewView: View {
             }
             .accessibilityLabel(audio.paused ? "继续录音" : "暂停录音")
             .accessibilityIdentifier("sessionToggle")
-            Button("保存") { audio.stop() }.fontWeight(.semibold)
+            Button(audio.saving ? "保存中" : "保存") { audio.stop() }.fontWeight(.semibold)
                 .frame(minWidth: 44,minHeight: 44).accessibilityIdentifier("saveRecording")
-        }.padding(.horizontal,14).panel(22)
+        }.padding(.horizontal,14).panel(22).disabled(audio.saving)
     }
 
     private var bar: some View {
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
-                tab(.review, "回顾", "ReviewPink", "ReviewBlack")
-                tab(.record, "记录", "FeatherBlue", "FeatherBlack")
+                tab(.review, "回顾", "ReviewBlack")
+                tab(.record, "记录", "FeatherBlack")
             }
             .frame(width: 150,height: 53)
             .background(alignment: .leading) {
-                GlassSelection(dragging: dragging != nil, reduceMotion: reduceMotion,
-                               isRecord: highlighted == .record)
+                GlassSelection(dragging: dragging != nil, reduceMotion: reduceMotion)
                     .offset(x: dragging ?? (recording ? 75 : 0))
-                    .animation(reduceMotion || dragging != nil ? nil : .spring(duration: 0.34,bounce: 0.23),value: dragging)
+                    .animation(reduceMotion || dragging != nil ? nil : .smooth(duration: 0.28),value: dragging)
             }
             .padding(5)
-            .background(.ultraThinMaterial,in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.65),lineWidth: 0.8).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.07),radius: 12,y: 3)
+            .navigationGlass()
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .updating($dragging) { value, offset, _ in
@@ -98,23 +95,24 @@ struct ReviewView: View {
                 Button { audio.toggle() } label: {
                     Group {
                         if audio.active {
-                            Image(systemName: audio.paused ? "play.fill" : "pause.fill").foregroundStyle(.red)
+                            Image(systemName: audio.paused ? "play.fill" : "pause.fill").foregroundStyle(.primary)
                         } else if audio.busy { ProgressView() }
                         else { Glyph("Record") }
                     }.frame(width: 63,height: 63).contentShape(Circle()).panel(32)
-                }.disabled(audio.busy)
+                }.disabled(audio.busy || audio.saving)
                     .accessibilityLabel(audio.active ? (audio.paused ? "继续录音" : "暂停录音") : "开始录音")
                     .accessibilityIdentifier("recordToggle")
             }
         }
     }
 
-    private func tab(_ page: Mode,_ label: String,_ selected: String,_ other: String) -> some View {
+    private func tab(_ page: Mode,_ label: String,_ icon: String) -> some View {
         VStack(spacing: 2) {
-            if page == highlighted { Image(selected).frame(height: 29) }
-            else { Glyph(other).frame(height: 29) }
-            Text(label).font(.system(size: 10)).foregroundStyle(page == highlighted ? (page == .record ? Color.cyan : .pink) : Color.primary)
+            Image(icon).renderingMode(.template).frame(height: 29)
+            Text(label).font(.system(size: 10,weight: page == highlighted ? .semibold : .regular))
         }.frame(width: 75,height: 53)
+            .foregroundStyle(.primary)
+            .opacity(page == highlighted ? 1 : 0.63)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityAddTraits(page == mode ? [.isButton, .isSelected] : .isButton)
@@ -226,6 +224,10 @@ private struct RecordingDetails: View {
                             }.accessibilityLabel("重命名").accessibilityIdentifier("renameClip")
                         }
                         Text(item.date.formatted()).foregroundStyle(.secondary)
+                        if let length = item.duration {
+                            Text(String(format: "%02d:%02d",Int(length) / 60,Int(length) % 60))
+                                .monospacedDigit().accessibilityIdentifier("savedDuration")
+                        }
                         Button { audio.play(item) } label: {
                             Label(audio.playing == id ? "停止播放" : "播放录音", systemImage: audio.playing == id ? "stop.circle" : "play.circle")
                         }.buttonStyle(.bordered).disabled(audio.active && !audio.paused)

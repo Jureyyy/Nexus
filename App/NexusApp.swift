@@ -55,6 +55,9 @@ struct NexusRoot: View {
         }
         .background { backdrop.ignoresSafeArea() }
         .fontDesign(.rounded)
+        .onAppear {
+            if audio.active && searching { mode = .record }
+        }
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
             switch ProcessInfo.processInfo.environment["NEXUS_POPUP"] {

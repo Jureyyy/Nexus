@@ -3,28 +3,18 @@ import SwiftUI
 struct GlassSelection: View {
     let dragging: Bool
     let reduceMotion: Bool
-    let isRecord: Bool
-    private var tint: Color { isRecord ? .cyan : .pink }
-
     var body: some View {
         Group {
             if #available(iOS 26, *) {
-                Color.clear.frame(width: 75,height: 53)
-                    .glassEffect(.regular.tint(tint.opacity(dragging ? 0.16 : 0.065)).interactive(), in: Capsule())
+                Capsule().fill(.primary.opacity(dragging ? 0.035 : 0.075))
+                    .glassEffect(.regular.interactive(), in: Capsule())
             } else {
-                Capsule().fill(.regularMaterial).frame(width: 75,height: 53)
-                    .overlay { Capsule().fill(tint.opacity(dragging ? 0.16 : 0.08)) }
+                Capsule().fill(.primary.opacity(0.08))
             }
         }
-        .overlay {
-            Capsule().strokeBorder(
-                LinearGradient(colors: [.white.opacity(dragging ? 0.9 : 0.45), .clear, .white.opacity(0.28)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                lineWidth: 1)
-        }
-        .scaleEffect(x: dragging && !reduceMotion ? 1.13 : 1,
-                     y: dragging && !reduceMotion ? 1.08 : 1)
-        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.22), value: dragging)
+        .frame(width: 75,height: 53)
+        .scaleEffect(dragging && !reduceMotion ? 1.055 : 1)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: dragging)
         .allowsHitTesting(false)
     }
 }
@@ -43,6 +33,14 @@ struct Glyph: View {
 }
 
 extension View {
+    @ViewBuilder func navigationGlass() -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
     @ViewBuilder func panel(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(iOS 26, *) {

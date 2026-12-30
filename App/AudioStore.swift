@@ -7,10 +7,77 @@ struct Clip: Codable, Identifiable {
     let id: UUID
     let date: Date
     var name: String?
+    var duration: TimeInterval?
     var title: String { name ?? date.formatted(.dateTime.month().day()) + "录音" }
     var transcript = ""
     var summary = ""
     var status = "已保存在本机"
+}
+
+/// Each recording owns one folder. Every resume writes a new file, never an
+/// earlier take. Only a validated final file in the parent folder commits it.
+private struct RecordingDraft {
+    let id: UUID
+    let folder: URL
+    let started: Date
+    var parts: [URL] = []
+    var duration: TimeInterval = 0
+
+    static func length(_ file: URL) throws -> TimeInterval {
+        let length = try AVAudioPlayer(contentsOf: file).duration
+        guard length.isFinite, length > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        return length
+    }
+
+    static func recover(_ folder: URL, id: UUID) throws -> RecordingDraft {
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let date = try folder.resourceValues(forKeys: [.creationDateKey]).creationDate ?? .now
+        var draft = RecordingDraft(id: id, folder: folder, started: date)
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+            where file.lastPathComponent.hasPrefix("take-") && file.pathExtension == "m4a" {
+            guard let length = try? length(file) else { continue }
+            draft.parts.append(file)
+            draft.duration += length
+        }
+        return draft
+    }
+
+    func render() async throws -> URL {
+        let temp = folder.appending(path: "export-\(UUID().uuidString).m4a")
+        guard let first = parts.first else { throw CocoaError(.fileReadUnknown) }
+        if parts.count == 1 {
+            try FileManager.default.copyItem(at: first, to: temp)
+        } else {
+            let composition = AVMutableComposition()
+            guard let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw CocoaError(.fileWriteUnknown) }
+            var cursor = CMTime.zero
+            for file in parts {
+                let asset = AVURLAsset(url: file)
+                guard let source = try await asset.loadTracks(withMediaType: .audio).first else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let range = try await source.load(.timeRange)
+                try target.insertTimeRange(range, of: source, at: cursor)
+                cursor = CMTimeAdd(cursor,range.duration)
+            }
+            guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A)
+            else { throw CocoaError(.fileWriteUnknown) }
+            if #available(iOS 18, *) {
+                try await exporter.export(to: temp, as: .m4a)
+            } else {
+                exporter.outputURL = temp
+                exporter.outputFileType = .m4a
+                await exporter.export()
+                guard exporter.status == .completed else { throw CocoaError(.fileWriteUnknown) }
+            }
+        }
+        let outputLength = try Self.length(temp)
+        guard abs(outputLength - duration) < max(0.15, Double(parts.count) * 0.06) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return temp
+    }
 }
 
 @MainActor
@@ -22,11 +89,10 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     @Published private(set) var busy = false
     @Published private(set) var playing: UUID?
     @Published var notice: String?
-    private(set) var started = Date()
     private var recorder: AVAudioRecorder?
-    private var pausedAt: TimeInterval = 0
+    private var draft: RecordingDraft?
+    @Published private(set) var saving = false
     private var player: AVAudioPlayer?
-    private var current: UUID?
     private var permissionTask: Task<Void,Never>?
     private var recognition: SFSpeechRecognitionTask?
     private let directory = URL.applicationSupportDirectory.appending(path: "LocalRecordings",directoryHint: .isDirectory)
@@ -48,6 +114,16 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
                 items.append(saved ?? Clip(id: id, date: date ?? .now))
             }
             items.sort { $0.date > $1.date }
+            for folder in files where folder.pathExtension == "draft" {
+                guard let id = UUID(uuidString: folder.deletingPathExtension().lastPathComponent),
+                      !FileManager.default.fileExists(atPath: url(id).path) else { continue }
+                let restored = try RecordingDraft.recover(folder,id: id)
+                guard !restored.parts.isEmpty else { continue }
+                draft = restored
+                active = true
+                paused = true
+                break
+            }
             ready = true
         } catch { notice = "无法初始化本地录音目录，已停用录音。" }
     }
@@ -57,22 +133,8 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     }
 
     func toggle() {
-        if let capture = recorder {
-            if paused {
-                stopPlayback()
-                do { try session.setActive(true) }
-                catch { notice = "无法恢复麦克风，请稍后重试或保存录音。"; return }
-                guard capture.record() else {
-                    notice = "无法继续录音，请先保存当前内容。"
-                    return
-                }
-                paused = false
-            } else {
-                pauseCapture()
-            }
-            return
-        }
-        guard ready, !busy, permissionTask == nil else { return }
+        guard ready, !busy, !saving, permissionTask == nil else { return }
+        if recorder != nil { pauseCapture(); return }
         stopPlayback()
         permissionTask = Task {
             defer { permissionTask = nil }
@@ -82,16 +144,22 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
             do {
                 try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
                 try session.setActive(true)
-                let id = UUID()
-                let capture = try AVAudioRecorder(url: url(id), settings: [
+                if draft == nil {
+                    let id = UUID()
+                    let folder = url(id,"draft")
+                    try FileManager.default.createDirectory(at: folder,withIntermediateDirectories: false)
+                    draft = RecordingDraft(id: id,folder: folder,started: .now)
+                }
+                guard let draft else { throw CocoaError(.fileWriteUnknown) }
+                let number = String(format: "%09d",draft.parts.count)
+                let file = draft.folder.appending(path: "take-\(number)-\(UUID().uuidString).m4a")
+                let capture = try AVAudioRecorder(url: file, settings: [
                     AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100,
                     AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000
                 ])
                 capture.delegate = self
                 guard capture.record() else { throw CocoaError(.fileWriteUnknown) }
-                current = id
                 recorder = capture
-                started = .now
                 paused = false
                 active = true
             } catch {
@@ -101,11 +169,23 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         }
     }
 
-    private func pauseCapture() {
-        guard let recorder, !paused else { return }
-        pausedAt = recorder.currentTime
-        recorder.pause()
+    @discardableResult
+    private func pauseCapture() -> Bool {
+        guard let capture = recorder else { return paused }
+        recorder = nil
+        capture.delegate = nil
+        capture.stop()
+        releaseSession()
+        guard let length = try? RecordingDraft.length(capture.url) else {
+            active = draft?.parts.isEmpty == false
+            paused = active
+            notice = "本段录音未能写入。之前暂停保存的片段仍保留在本机。"
+            return false
+        }
+        draft?.parts.append(capture.url)
+        draft?.duration += length
         paused = true
+        return true
     }
 
     func suspend() {
@@ -115,7 +195,7 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     }
 
     var elapsed: String {
-        let seconds = Int(paused ? pausedAt : (recorder?.currentTime ?? 0))
+        let seconds = Int((draft?.duration ?? 0) + (recorder?.currentTime ?? 0))
         return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
@@ -124,25 +204,35 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     }
 
     func stop() {
-        permissionTask?.cancel()
+        guard !saving, permissionTask == nil else { return }
         stopPlayback()
-        guard let capture = recorder, let id = current else { return }
-        current = nil
-        recorder = nil
-        active = false
-        paused = false
-        capture.stop()
-        releaseSession()
-        let clip = Clip(id: id,date: started)
-        items.insert(clip,at: 0)
-        process(clip)
+        guard pauseCapture(), let draft, !draft.parts.isEmpty else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                let output = try await draft.render()
+                var clip = Clip(id: draft.id,date: draft.started)
+                clip.duration = try RecordingDraft.length(output)
+                try JSONEncoder().encode(clip).write(to: url(clip.id,"json"),options: [.atomic,.completeFileProtection])
+                try FileManager.default.moveItem(at: output,to: url(clip.id))
+                self.draft = nil
+                active = false
+                paused = false
+                items.insert(clip,at: 0)
+                try? FileManager.default.removeItem(at: draft.folder)
+                process(clip)
+            } catch {
+                notice = "保存失败，录音草稿已保留，请重试。\n" + error.localizedDescription
+            }
+        }
     }
 
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
         let file = recorder.url
         Task { @MainActor in
             if self.recorder?.url == file {
-                self.stop()
+                self.pauseCapture()
                 if !flag { self.notice = "录音意外中断，请检查本机文件。" }
             }
         }
@@ -223,7 +313,7 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         player?.stop()
         player = nil
         playing = nil
-        if !active { releaseSession() }
+        if recorder == nil { releaseSession() }
     }
 
     func play(_ clip: Clip) {
@@ -232,7 +322,7 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         stopPlayback()
         if same { return }
         do {
-            if !active { try session.setCategory(.playback) }
+            try session.setCategory(.playback)
             try session.setActive(true)
             let playback = try AVAudioPlayer(contentsOf: url(clip.id))
             playback.delegate = self
@@ -240,7 +330,7 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
             player = playback
             playing = clip.id
         } catch {
-            if !active { releaseSession() }
+            releaseSession()
             notice = "无法播放此录音。"
         }
     }
