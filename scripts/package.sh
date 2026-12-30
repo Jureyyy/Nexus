@@ -27,6 +27,8 @@ mkdir "$work/Payload"
 app="$work/Payload/Nexus.app"
 ditto "$work/Derived/Build/Products/Release-iphoneos/Nexus.app" "$app"
 plutil -lint "$app/Info.plist"
+plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist"
+test -s "$app/AppIcon60x60@2x.png"
 expected="$(awk '/^PRODUCT_BUNDLE_IDENTIFIER / {print $3}' Config/Nexus.xcconfig)"
 actual="$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")"
 [[ -n "$expected" && "$actual" == "$expected" ]]

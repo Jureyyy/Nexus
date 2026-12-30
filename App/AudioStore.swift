@@ -6,6 +6,8 @@ import SwiftUI
 struct Clip: Codable, Identifiable {
     let id: UUID
     let date: Date
+    var name: String?
+    var title: String { name ?? date.formatted(.dateTime.month().day()) + "录音" }
     var transcript = ""
     var summary = ""
     var status = "已保存在本机"
@@ -152,11 +154,23 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
                 if updated.transcript.isEmpty { updated.status = "录音已保存。无法在本机转录，请检查语音识别权限及普通话离线资源。" }
             }
             guard let index = items.firstIndex(where: { $0.id == clip.id }) else { return }
+            updated.name = items[index].name
             items[index] = updated
             do {
                 try JSONEncoder().encode(updated).write(to: url(clip.id,"json"),options: [.atomic,.completeFileProtection])
             } catch { notice = "录音已保存，转录文本写入失败。" }
         }
+    }
+
+    func rename(_ id: UUID, to proposed: String) throws {
+        let name = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = items.firstIndex(where: { $0.id == id }) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        var updated = items[index]
+        updated.name = name
+        try JSONEncoder().encode(updated).write(to: url(id,"json"), options: [.atomic,.completeFileProtection])
+        items[index] = updated
     }
 
     private func transcribe(_ file: URL) async throws -> String {

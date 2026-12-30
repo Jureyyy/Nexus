@@ -5,9 +5,11 @@ struct ReviewView: View {
     @ObservedObject var audio: AudioStore
     @ObservedObject var history: SearchHistory
     @State private var selected: Clip?
+    @State private var renaming: Clip?
     @State private var entry: SearchEntry?
     @GestureState private var dragging: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     private var recording: Bool { mode == .record }
     private let columns = [GridItem(.flexible(),spacing: 16), GridItem(.flexible())]
 
@@ -25,6 +27,7 @@ struct ReviewView: View {
         .sheet(item: $entry) { item in
             SearchDetails(history: history, item: item)
         }
+        .sheet(item: $renaming) { clip in RenameClip(audio: audio, clip: clip) }
     }
 
     private var bar: some View {
@@ -119,10 +122,14 @@ struct ReviewView: View {
                 }
                 ForEach(audio.items) { item in
                     Button { selected = item } label: {
-                        card(item.date.formatted(.dateTime.month().day()) + "录音",
+                        card(item.title,
                              audio.processingID == item.id ? "正在本机处理…" : item.summary.isEmpty ? "轻点查看录音与转录" : item.summary,
                              item.date)
                     }.accessibilityIdentifier("recordingCard")
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("重命名", systemImage: "pencil") { renaming = item }
+                        }
                 }
             }
         }.padding(.vertical,1)
@@ -136,8 +143,15 @@ struct ReviewView: View {
             Text(date,style: .time).font(.system(size: 14,weight: .medium)).foregroundStyle(.secondary).padding(.top,8)
         }.padding(.horizontal,17).padding(.top,18).padding(.bottom,12)
             .frame(maxWidth: .infinity).frame(height: 254)
-            .background(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.24),in: .rect(cornerRadius: 30))
-            .panel(30).contentShape(Rectangle())
+            .background {
+                RoundedRectangle(cornerRadius: 30,style: .continuous)
+                    .fill(Color.white.opacity(scheme == .light ? 0.58 : 0.085))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 30,style: .continuous)
+                            .strokeBorder(Color.white.opacity(scheme == .light ? 0.94 : 0.14),lineWidth: 1)
+                    }
+            }
+            .contentShape(.rect(cornerRadius: 30))
     }
 }
 
@@ -146,12 +160,20 @@ private struct RecordingDetails: View {
     let id: UUID
     @Environment(\.dismiss) private var dismiss
     @State private var confirm = false
+    @State private var renaming = false
 
     var body: some View {
         NavigationStack {
             if let item = audio.items.first(where: { $0.id == id }) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        HStack {
+                            Text(item.title).font(.title2.bold())
+                            Spacer()
+                            Button { renaming = true } label: {
+                                Image(systemName: "pencil").frame(width: 44,height: 44)
+                            }.accessibilityLabel("重命名").accessibilityIdentifier("renameClip")
+                        }
                         Text(item.date.formatted()).foregroundStyle(.secondary)
                         Button { audio.play(item) } label: {
                             Label(audio.playing == id ? "停止播放" : "播放录音", systemImage: audio.playing == id ? "stop.circle" : "play.circle")
@@ -168,12 +190,48 @@ private struct RecordingDetails: View {
                         }.buttonStyle(.bordered)
                     }.frame(maxWidth: .infinity,alignment: .leading).padding()
                 }.navigationTitle("录音详情").navigationBarTitleDisplayMode(.inline)
+                    .sheet(isPresented: $renaming) { RenameClip(audio: audio,clip: item) }
                     .toolbar { Button("完成") { dismiss() } }
                     .confirmationDialog("删除本机录音及转录？",isPresented: $confirm) {
                         Button("删除录音及转录",role: .destructive) { audio.delete(item); dismiss() }
                     }
             }
         }
+    }
+}
+
+private struct RenameClip: View {
+    @ObservedObject var audio: AudioStore
+    let clip: Clip
+    @State private var name = ""
+    @State private var failed = false
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("录音名称", text: $name)
+                    .focused($editing).accessibilityIdentifier("clipName")
+                    .submitLabel(.done).onSubmit(save)
+                if failed { Text("无法保存新名称，请检查可用空间。").foregroundStyle(.red) }
+            }.navigationTitle("重命名录音").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存", action: save).disabled(clean.isEmpty).accessibilityIdentifier("saveName")
+                    }
+                }
+        }
+        .presentationDetents([.medium])
+        .onAppear { name = clip.title; editing = true }
+    }
+
+    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func save() {
+        guard !clean.isEmpty else { return }
+        do { try audio.rename(clip.id,to: clean); dismiss() }
+        catch { failed = true }
     }
 }
 

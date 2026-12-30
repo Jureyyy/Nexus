@@ -4,7 +4,7 @@
 
 ## 环境与依赖
 
-Windows 使用 Git、PowerShell 7.2+、GitHub CLI。脚本优先寻找项目上一级目录下的 .tools/gh/bin/gh.exe，也支持 PATH 中的 gh。GitHub Actions 使用 macos-26、Xcode 26、iPhoneOS SDK 26 或更高版本，以及运行器自带的 Python 3、zip 和 Apple 命令行工具。应用依赖 SwiftUI、AVFoundation、Speech 和 FoundationModels 系统框架，无第三方包。最低版本暂设 iOS 17，iOS 26 起调用原生 glassEffect。
+Windows 使用 Git、PowerShell 7.2+、GitHub CLI。脚本优先寻找项目上一级目录下的 .tools/gh/bin/gh.exe，也支持 PATH 中的 gh。GitHub Actions 使用 macos-26、Xcode 26、iPhoneOS SDK 26 或更高版本，以及运行器自带的 Python 3、zip 和 Apple 命令行工具。应用依赖 SwiftUI、PhotosUI、ImageIO、AVFoundation、Speech 和 FoundationModels 系统框架，无第三方包。最低版本暂设 iOS 17，iOS 26 起调用原生 glassEffect。
 
 Config/Nexus.xcconfig 中的临时标识符为 com.islandstudio.nexus。未添加 Entitlements、证书或描述文件。录音和转录会按需请求麦克风及语音识别权限。没有接入网络服务。
 
@@ -32,8 +32,10 @@ Config/Nexus.xcconfig 中的临时标识符为 com.islandstudio.nexus。未添�
 
 ## 功能与验收清单
 
-- 首页点击左上星标，再点 Nexus Search 进入回顾。切换面板按设计标记目标。点击 Nexus AI 回到问答。点击顶部模型名更改选项并重启，检查选择是否保留。
-- 输入「什么是Nexus AI？」查看设计中的本地示例和复制、分享、重新编辑入口。其他输入保留草稿并提示服务尚未配置。模型名称、Pro 标签不代表已接入服务。头像、加号及回顾示例没有扩展操作。
-- 回顾展示 Figma 的图片和文字样例，不读取真实账户数据。在底部切换到记录，点击波形按钮，授权后录音，再次点击停止。进入后台或离开记录页也会停止录音。
-- 录音文件和转录保存在应用的 Application Support/LocalRecordings 目录，目录排除系统备份。请在卸载或更换签名之前注意本地数据丢失风险。支持播放和确认删除。设备需具备普通话端侧识别能力并已安装资源。总结依赖 iOS 26、支持的设备及可用的系统模型。离线能力不足时保留音频，可重试。长录音受系统识别与上下文限制。
-- 在飞行模式检查转录、总结、权限拒绝、保存、重启和删除。模拟器截图只能核对启动布局，无法验证麦克风、端侧资源可用性或重签安装。
+- 轻点左上星标后，顶部按钮隐藏。选择 Nexus Search 提问，选择 Nexus AI 查看回顾和记录。选中标记对应当前模式。点空白处关闭选择框。
+- Search 加号打开系统照片选择器，支持单张照片、预览、替换和移除。发送后将问题和最长边不超过 2048 像素的 JPEG 存入本机 Application Support/SearchHistory。该目录排除系统备份。未配置网络接口，应用不会向服务器发送问题或图片。未发送的文字保留为草稿，未发送的照片仅保留在内存中。
+- 输入「什么是Nexus AI？」可查看原稿中的本地示例。其他问题只提示已在本机保存。没有接入模型服务，头像入口暂未开放。
+- Review 初始留白。提交后的历史按时间倒序排列，点卡片查看原文和图片，确认删除会移除本机记录和附件。底栏可点击或拖动切换回顾与记录。
+- 记录页点击波形开始，再次点击暂停，点击播放符号继续。点击「保存」结束录音。进入后台或离开记录页会结束录音并保存在本机。点录音卡片进入详情，可播放、查看转录、重新处理或确认删除。长按卡片选「重命名」，也可在录音详情点击铅笔。名称与录音编号分开保存，兼容旧录音。
+- 录音和转录保存在 Application Support/LocalRecordings，目录排除系统备份。卸载或更换签名可能导致数据丢失。设备需具备普通话端侧识别能力并已安装资源。总结依赖 iOS 26、支持的设备及可用的系统模型。离线能力不足时保留音频，可重试。长录音受系统识别与上下文限制。
+- 在真机飞行模式检查转录、总结、权限拒绝、保存、重启和删除。模拟器无法取代真实麦克风、端侧资源和重签安装测试。

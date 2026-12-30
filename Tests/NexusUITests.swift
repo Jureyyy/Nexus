@@ -80,5 +80,18 @@ final class NexusUITests: XCTestCase {
         save.tap()
         tap(app,"recordingCard")
         XCTAssertTrue(app.staticTexts["转录文字"].waitForExistence(timeout: 5))
+        tap(app,"renameClip")
+        let field = app.textFields["clipName"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(" Test")
+        let savedName = field.value as? String
+        XCTAssertTrue(savedName?.contains("Test") == true)
+        tap(app,"saveName")
+        XCTAssertTrue(app.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
+        app.terminate()
+        let reopened = launch("record")
+        tap(reopened,"recordingCard")
+        XCTAssertTrue(reopened.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
     }
 }

@@ -14,3 +14,4 @@ INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait
 INFOPLIST_KEY_NSMicrophoneUsageDescription = 用于录制并仅在本机保存你的语音记录。
 INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = 仅使用设备上的语音识别功能离线转录录音。
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon

@@ -26,7 +26,11 @@ struct NexusRoot: View {
             ZStack(alignment: .top) {
 
                 VStack(spacing: 17) {
-                    header.opacity(popup == .mode ? 0 : 1).accessibilityHidden(popup == .mode)
+                    if popup == .mode {
+                        Color.clear.frame(height: 48).accessibilityHidden(true)
+                    } else {
+                        header.transition(.identity)
+                    }
                     if searching {
                         ChatView(history: history)
                     } else {
