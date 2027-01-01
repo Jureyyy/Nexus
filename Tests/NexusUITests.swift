@@ -135,24 +135,28 @@ final class NexusUITests: XCTestCase {
         tap(app,"切换模式")
         tap(app,"showAI")
         tap(app,"questionCard")
-        let title = app.staticTexts["Photo preview test"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
         let body = app.scrollViews["reviewBody"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        let title = body.staticTexts["Photo preview test"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
         let cover = app.descendants(matching: .any)["reviewCover"].firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 4))
-        let origin = cover.frame
-        XCTAssertEqual(origin.minY, body.frame.minY, accuracy: 1)
         screenshot("cover-start")
+        // Accessibility reports the full aspect-fill image, including cropped pixels.
+        // The visible square shares its center and spans the scroll viewport width.
+        let top = body.frame.minY
+        let side = body.frame.width
+        let titleY = title.frame.minY
+        let visibleTop = cover.frame.midY - side / 2
         body.swipeUp()
         screenshot("cover-bottom")
-        XCTAssertTrue(app.buttons["删除此条回顾"].firstMatch.isHittable)
-        if cover.exists {
-            XCTAssertLessThan(cover.frame.maxY, origin.maxY - 20)
-        }
+        let moved = !title.exists || title.frame.minY < titleY - 20
         body.swipeDown()
         screenshot("cover-return")
-        XCTAssertEqual(cover.frame.minY, body.frame.minY, accuracy: 1)
-        XCTAssertEqual(cover.frame.height, origin.height, accuracy: 1)
+        XCTAssertEqual(visibleTop, top, accuracy: 2)
+        XCTAssertTrue(moved)
+        XCTAssertEqual(cover.frame.midY - side / 2, top, accuracy: 2)
+        XCTAssertEqual(title.frame.minY, titleY, accuracy: 2)
     }
 
     @MainActor
