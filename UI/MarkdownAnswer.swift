@@ -31,8 +31,20 @@ struct MarkdownAnswer: View {
     }
 
     private let blocks: [Block]
+    private let size: CGFloat
+    private var bodyFont: UIFont {
+        let font = UIFont.systemFont(ofSize: size)
+        guard let descriptor = font.fontDescriptor.withDesign(.rounded) else { return font }
+        return UIFont(descriptor: descriptor, size: size)
+    }
 
-    init(_ source: String) {
+    private func headingFont(_ level: Int) -> UIFont {
+        let style: UIFont.TextStyle = level == 1 ? .title2 : level == 2 ? .title3 : .headline
+        return .boldSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style).pointSize)
+    }
+
+    init(_ source: String, size: CGFloat = 16) {
+        self.size = size
         blocks = Self.parse(source)
     }
 
@@ -41,49 +53,35 @@ struct MarkdownAnswer: View {
             ForEach(blocks.indices, id: \.self) { index in
                 if index == 0 && blocks[index].startsWithText {
                     render(blocks[index])
-                        .alignmentGuide(.answerLine) { size in
-                            // Subtract the baseline span to isolate one line, even as text streams in.
-                            let span = size[.lastTextBaseline] - size[.firstTextBaseline]
-                            return (size.height - span) / 2
-                        }
+                        .alignmentGuide(.answerLine) { [center = firstLineCenter] _ in center }
                 } else {
                     render(blocks[index])
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .textSelection(.enabled)
-        .environment(\.openURL, OpenURLAction { url in
-            switch url.scheme?.lowercased() {
-            case "https", "http", "mailto": return .systemAction
-            default: return .discarded
-            }
-        })
     }
 
-    private func inline(_ source: String) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        guard let value = try? AttributedString(markdown: source, options: options) else {
-            return Text(verbatim: source)
-        }
-        return Text(value)
+    private var firstLineCenter: CGFloat {
+        if case let .heading(level, _)? = blocks.first { return headingFont(level).lineHeight / 2 }
+        return floor(bodyFont.lineHeight / 2)
     }
 
     @ViewBuilder
     private func render(_ block: Block) -> some View {
         switch block {
         case let .heading(level, title):
-            inline(title).font(level == 1 ? .title2 : level == 2 ? .title3 : .headline)
-                .bold().accessibilityAddTraits(.isHeader)
+            SelectableAnswerText(source: title, font: headingFont(level), spacing: 0)
+                .accessibilityAddTraits(.isHeader)
         case let .text(value):
-            inline(value).lineSpacing(3)
+            SelectableAnswerText(source: value, font: bodyFont)
         case let .item(marker, value, indent):
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
+            HStack(alignment: .top, spacing: 7) {
                 Text(verbatim: marker).foregroundStyle(.secondary).fixedSize()
-                inline(value).lineSpacing(2)
+                SelectableAnswerText(source: value, font: bodyFont, spacing: 2)
             }.padding(.leading, CGFloat(indent) * 10)
         case let .quote(value):
-            inline(value).foregroundStyle(.secondary).padding(.leading, 12)
+            SelectableAnswerText(source: value, font: bodyFont, color: .secondaryLabel).padding(.leading, 12)
                 .overlay(alignment: .leading) {
                     Capsule().fill(.secondary.opacity(0.45)).frame(width: 3)
                 }
@@ -97,11 +95,12 @@ struct MarkdownAnswer: View {
                     }.accessibilityLabel("复制代码")
                 }
                 ScrollView(.horizontal) {
-                    Text(verbatim: code).font(.system(.footnote, design: .monospaced)).fixedSize()
+                    SelectableAnswerText(source: code, font: .monospacedSystemFont(ofSize: 13, weight: .regular),
+                                         spacing: 2, code: true).fixedSize()
                 }
             }.padding(12).background(.primary.opacity(0.055), in: .rect(cornerRadius: 12))
         case let .table(rows):
-            AnswerTable(rows: rows, cell: inline)
+            AnswerTable(rows: rows)
         case .rule:
             Divider()
         }
@@ -130,7 +129,10 @@ struct MarkdownAnswer: View {
         var i = 0
         func flush() {
             if !paragraph.isEmpty {
-                blocks.append(.text(paragraph.joined(separator: "\n")))
+                let text = paragraph.joined(separator: "\n")
+                if case let .text(previous)? = blocks.last {
+                    blocks[blocks.count - 1] = .text(previous + "\n\n" + text)
+                } else { blocks.append(.text(text)) }
                 paragraph.removeAll(keepingCapacity: true)
             }
         }
@@ -190,7 +192,7 @@ struct MarkdownAnswer: View {
 /// Resolve column widths before measuring text so each row grows with its tallest cell.
 private struct AnswerTable: View {
     let rows: [[String]]
-    let cell: (String) -> Text
+    @ScaledMetric(relativeTo: .subheadline) private var fontSize: CGFloat = 15
     @State private var viewport: CGFloat = 300
     @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 100
     @ScaledMetric(relativeTo: .subheadline) private var bodyWidth: CGFloat = 180
@@ -215,9 +217,9 @@ private struct AnswerTable: View {
                 ForEach(rows.indices, id: \.self) { row in
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(columns.indices, id: \.self) { col in
-                            cell(col < rows[row].count ? rows[row][col] : "")
-                                .fontWeight(row == 0 ? .semibold : .regular)
-                                .lineLimit(nil).lineSpacing(4)
+                            SelectableAnswerText(source: col < rows[row].count ? rows[row][col] : "",
+                                                 font: .systemFont(ofSize: fontSize, weight: row == 0 ? .semibold : .regular),
+                                                 spacing: 4)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 10)
                                 .frame(width: columns[col], alignment: .leading)
@@ -234,5 +236,74 @@ private struct AnswerTable: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { viewport = width }
         }
+    }
+}
+
+/// Read-only UIKit text supports draggable selection handles inside SwiftUI scroll views.
+private struct SelectableAnswerText: UIViewRepresentable {
+    let source: String
+    var font: UIFont
+    var spacing: CGFloat = 3
+    var color: UIColor = .label
+    var code = false
+
+    func makeUIView(context: Context) -> UITextView {
+        let text = UITextView()
+        text.isEditable = false
+        text.isSelectable = true
+        text.isScrollEnabled = false
+        text.backgroundColor = .clear
+        text.textContainerInset = .zero
+        text.textContainer.lineFragmentPadding = 0
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return text
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let value = formatted()
+        guard !view.attributedText.isEqual(to: value) else { return }
+        let range = view.selectedRange
+        view.attributedText = value
+        if range.length > 0 && NSMaxRange(range) <= value.length { view.selectedRange = range }
+        view.invalidateIntrinsicContentSize()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? (ceil(uiView.attributedText.size().width) + 2)
+        guard width > 0, width.isFinite else { return nil }
+        let fit = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(fit.height))
+    }
+
+    private func formatted() -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = spacing
+        style.paragraphSpacing = 7
+        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: style]
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard !code, let parsed = try? AttributedString(markdown: source, options: options) else {
+            return NSAttributedString(string: source, attributes: base)
+        }
+        let result = NSMutableAttributedString(string: "")
+        for run in parsed.runs {
+            var attributes = base
+            let intent = run.inlinePresentationIntent
+            var face = font
+            if intent?.contains(.code) == true {
+                face = .monospacedSystemFont(ofSize: font.pointSize, weight: .regular)
+            }
+            var traits = face.fontDescriptor.symbolicTraits
+            if intent?.contains(.stronglyEmphasized) == true { traits.insert(.traitBold) }
+            if intent?.contains(.emphasized) == true { traits.insert(.traitItalic) }
+            if let descriptor = face.fontDescriptor.withSymbolicTraits(traits) {
+                attributes[.font] = UIFont(descriptor: descriptor, size: face.pointSize)
+            }
+            if intent?.contains(.strikethrough) == true { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let url = run.link, ["https","http","mailto"].contains(url.scheme?.lowercased() ?? "") {
+                attributes[.link] = url
+            }
+            result.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
+        }
+        return result
     }
 }

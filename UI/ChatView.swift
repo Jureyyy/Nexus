@@ -225,6 +225,7 @@ struct ChatView: View {
 
 struct StreamingAnswer: View {
     let text: String
+    var size: CGFloat = 16
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -233,7 +234,7 @@ struct StreamingAnswer: View {
                 AnswerDots(reduceMotion: reduceMotion)
                     .transition(.opacity)
             } else {
-                MarkdownAnswer(text)
+                MarkdownAnswer(text, size: size)
                     .transition(.opacity)
             }
         }

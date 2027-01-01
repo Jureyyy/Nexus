@@ -57,6 +57,7 @@ struct ReviewView: View {
     @State private var selected: Clip?
     @State private var renaming: Clip?
     @State private var deleting: Clip?
+    @State private var removing: SearchEntry?
     @State private var entry: SearchEntry?
     @GestureState private var dragging: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -95,6 +96,17 @@ struct ReviewView: View {
             Button("取消", role: .cancel) {}
         } message: { clip in
             Text("将永久删除「\(clip.title)」、转录文字和摘要。")
+        }
+        .confirmationDialog("删除这条回顾？", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }
+        ), titleVisibility: .visible, presenting: removing) { item in
+            Button("删除此条回顾", role: .destructive) { history.remove(item) }
+            Button("取消", role: .cancel) {}
+        } message: { item in
+            let title = item.question.isEmpty ? "图片提问" : String(item.question.prefix(48))
+            Text(history.chat.contains(where: { $0.id == item.id })
+                 ? "「\(title)」对应的聊天消息、记忆和本机附件也会删除。"
+                 : "将删除「\(title)」和本机附件。")
         }
     }
 
@@ -210,6 +222,7 @@ struct ReviewView: View {
                     if history.pending != item.id && (item.answer != nil || item.example) {
                         ReviewShare(entry: item)
                     }
+                    Button("删除", systemImage: "trash", role: .destructive) { removing = item }
                 }
             }
         }
@@ -401,9 +414,9 @@ struct SearchDetails: View {
                         Text(timestamp).font(.system(size: 20)).foregroundStyle(.tertiary)
                     }
                     if history.pending == item.id {
-                        StreamingAnswer(text: history.partial)
+                        StreamingAnswer(text: history.partial, size: 18)
                     } else {
-                        MarkdownAnswer(current.response)
+                        MarkdownAnswer(current.response, size: 18)
                         if let failure = current.failure, current.answer != nil {
                             Text(failure).font(.caption).foregroundStyle(.secondary)
                         }

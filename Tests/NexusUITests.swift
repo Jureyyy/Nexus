@@ -26,6 +26,12 @@ final class NexusUITests: XCTestCase {
     }
 
     @MainActor
+    private func answer(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "value == %@ OR label == %@", text, text)).firstMatch
+    }
+
+    @MainActor
     func testContinuousChat() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -34,15 +40,34 @@ final class NexusUITests: XCTestCase {
         app.launchArguments = ["-mode","search","-draft","First turn"]
         app.launch()
         tap(app, "发送")
-        XCTAssertTrue(app.staticTexts["Orchid 806"].waitForExistence(timeout: 6))
+        XCTAssertTrue(answer(app, "Orchid 806").waitForExistence(timeout: 6))
         app.terminate()
         app.launchArguments = ["-mode","search","-draft","Follow up"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Orchid 806"].waitForExistence(timeout: 6))
+        XCTAssertTrue(answer(app, "Orchid 806").waitForExistence(timeout: 6))
         tap(app, "发送")
-        XCTAssertTrue(app.staticTexts["Context restored"].waitForExistence(timeout: 6))
+        XCTAssertTrue(answer(app, "Context restored").waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["First turn"].exists)
         screenshot("continuous-chat")
+        let reply = answer(app, "Orchid 806")
+        reply.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).press(forDuration: 1.1)
+        Thread.sleep(forTimeInterval: 0.7)
+        screenshot("answer-selection")
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Copy", "复制"])).firstMatch
+        if copy.exists && copy.isHittable { copy.tap() }
+        app.terminate()
+        app.launchArguments = ["-mode","review"]
+        app.launch()
+        let cards = app.buttons.matching(identifier: "questionCard")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(cards.count, 2)
+        cards.firstMatch.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["删除"].firstMatch.waitForExistence(timeout: 5))
+        screenshot("review-actions")
+        tap(app,"删除")
+        tap(app,"删除此条回顾")
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(cards.count, 1)
     }
 
     @MainActor
@@ -97,13 +122,13 @@ final class NexusUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.45)
         screenshot("dots-next")
         XCTAssertEqual(dots.frame.midY, center, accuracy: 0.5)
-        XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 8))
+        XCTAssertTrue(answer(app, "Gemini fixture reply").waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["停止"].exists)
-        XCTAssertFalse(app.staticTexts["let count = 42"].exists)
+        XCTAssertFalse(answer(app, "let count = 42").exists)
         screenshot("streaming-answer")
-        XCTAssertTrue(app.staticTexts["let count = 42"].waitForExistence(timeout: 6))
-        let multiline = app.staticTexts["接近正方形，展开后可以并排显示两个应用窗口，方便同时浏览和记录。"]
-        let next = app.staticTexts["状态栏样式"]
+        XCTAssertTrue(answer(app, "let count = 42").waitForExistence(timeout: 6))
+        let multiline = answer(app, "接近正方形，展开后可以并排显示两个应用窗口，方便同时浏览和记录。")
+        let next = answer(app, "状态栏样式")
         XCTAssertTrue(multiline.waitForExistence(timeout: 4))
         XCTAssertTrue(next.exists)
         XCTAssertGreaterThan(multiline.frame.height, next.frame.height)
@@ -113,7 +138,7 @@ final class NexusUITests: XCTestCase {
         app.launchArguments = ["-mode","review"]
         app.launch()
         tap(app,"questionCard")
-        XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
+        XCTAssertTrue(answer(app, "Gemini fixture reply").waitForExistence(timeout: 5))
         screenshot("markdown-review")
         tap(app,"shareReview")
         Thread.sleep(forTimeInterval: 2)
@@ -162,7 +187,7 @@ final class NexusUITests: XCTestCase {
         screenshot("photo-zoom")
         tap(app,"关闭预览")
         XCTAssertTrue(app.buttons["放大查看照片"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["let count = 42"].waitForExistence(timeout: 6))
+        XCTAssertTrue(answer(app, "let count = 42").waitForExistence(timeout: 6))
         tap(app,"切换模式")
         tap(app,"showAI")
         tap(app,"questionCard")
