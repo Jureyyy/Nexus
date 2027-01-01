@@ -124,6 +124,9 @@ final class NexusUITests: XCTestCase {
         app.launch()
         tap(app,"modelButton")
         screenshot("gemini-menu")
+        let model = app.buttons["modelButton"]
+        XCTAssertTrue(app.buttons["select-Gemini Helium"].waitForExistence(timeout: 4))
+        XCTAssertEqual(model.frame.midX, app.buttons["select-Gemini Helium"].frame.midX, accuracy: 10)
         tap(app,"select-Gemini Helium")
         tap(app,"发送")
         let dots = app.descendants(matching: .any)["answerDots"].firstMatch
@@ -150,6 +153,11 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["87"].exists)
         XCTAssertTrue(app.staticTexts["1"].exists)
         screenshot("profile-usage")
+        let close = app.buttons["closeProfile"]
+        let y = close.frame.midY
+        app.staticTexts["87"].swipeUp()
+        XCTAssertEqual(close.frame.midY, y, accuracy: 2)
+        screenshot("profile-scroll")
         tap(app, "closeProfile")
         app.terminate()
         app.launchArguments = ["-mode","review"]
@@ -295,6 +303,19 @@ final class NexusUITests: XCTestCase {
         print("Recording recovery: first=\(first), resumed=\(combined), saved=\(finalSeconds)")
         XCTAssertGreaterThan(finalSeconds,first)
         XCTAssertLessThanOrEqual(abs(finalSeconds - combined),1)
+        let wave = app.descendants(matching: .any)["audioWaveform"].firstMatch
+        XCTAssertTrue(wave.waitForExistence(timeout: 6))
+        screenshot("wave-detail")
+        let left = wave.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
+        let middle = wave.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        left.press(forDuration: 0.12, thenDragTo: middle)
+        XCTAssertNotEqual(wave.value as? String, "00:00")
+        left.tap()
+        tap(app,"detailPlayback")
+        XCTAssertEqual(app.buttons["detailPlayback"].label, "暂停播放")
+        screenshot("wave-play")
+        tap(app,"detailPlayback")
+        XCTAssertEqual(app.buttons["detailPlayback"].label, "播放录音")
         tap(app,"renameClip")
         let field = app.textFields["clipName"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))

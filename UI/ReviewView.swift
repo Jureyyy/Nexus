@@ -26,11 +26,13 @@ private struct SharedRecording: Transferable {
 private struct RecordingShare: View {
     let audio: AudioStore
     let clip: Clip
+    var compact = false
 
     var body: some View {
         ShareLink(item: SharedRecording(file: audio.recordingFile(clip), title: clip.title),
                   preview: SharePreview(clip.title, image: Image(systemName: "waveform"))) {
-            Label("分享录音", systemImage: "square.and.arrow.up")
+            if compact { DetailIcon(symbol: "arrow.up.right.square") }
+            else { Label("分享录音", systemImage: "square.and.arrow.up") }
         }
         .accessibilityLabel("分享录音")
         .accessibilityIdentifier("shareRecording")
@@ -39,13 +41,16 @@ private struct RecordingShare: View {
 
 private struct ReviewShare: View {
     let entry: SearchEntry
+    var compact = false
 
     var body: some View {
         let question = entry.question.isEmpty ? "[图片提问]" : entry.question
         let answer = entry.answer ?? (entry.example ? entry.response : "")
         ShareLink(item: "问：\(question)\n\n答：\(answer)") {
-            Label("分享问答", systemImage: "square.and.arrow.up")
+            if compact { DetailIcon(symbol: "arrow.up.right.square") }
+            else { Label("分享问答", systemImage: "square.and.arrow.up") }
         }
+        .accessibilityLabel("分享问答")
         .accessibilityIdentifier("shareReview")
     }
 }
@@ -70,7 +75,13 @@ struct ReviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if audio.active { captureStatus.padding(.bottom, 14).zIndex(1) }
+            if audio.active {
+                VStack(spacing: 0) {
+                    captureStatus
+                    LiveWaveform(levels: audio.liveLevels, paused: audio.paused)
+                        .padding(.horizontal, 16).padding(.bottom, 10)
+                }.panel(22).padding(.bottom, 14).zIndex(1)
+            }
             ScrollView {
                 Group {
                     if recording { recordings } else { questions }
@@ -126,7 +137,7 @@ struct ReviewView: View {
             .accessibilityIdentifier("sessionToggle")
             Button(audio.saving ? "保存中" : "保存") { audio.stop() }.fontWeight(.semibold)
                 .frame(minWidth: 44,minHeight: 44).accessibilityIdentifier("saveRecording")
-        }.padding(.horizontal,14).panel(22).disabled(audio.saving)
+        }.padding(.horizontal,14).disabled(audio.saving)
     }
 
     private var bar: some View {
@@ -291,55 +302,134 @@ struct ReviewView: View {
     }
 }
 
+private struct DetailIcon: View {
+    let symbol: String
+    var destructive = false
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 21, weight: .regular))
+            .foregroundStyle(destructive ? Color(red: 1, green: 0.37, blue: 0.37) : Color.primary)
+            .frame(width: 48, height: 48)
+            .background(Color.red.opacity(destructive ? 0.08 : 0), in: Circle())
+            .panel(24)
+    }
+}
+
+private struct DetailBar<Leading: View, Share: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    var canDelete = true
+    let delete: () -> Void
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let share: () -> Share
+    var recording = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            leading()
+            if !recording { Spacer(minLength: 0) }
+            Button(action: delete) { DetailIcon(symbol: "trash", destructive: true) }
+                .disabled(!canDelete)
+                .accessibilityLabel(recording ? "删除录音" : "删除此条回顾")
+            if recording { Spacer(minLength: 0) }
+            share()
+            Button { dismiss() } label: { DetailIcon(symbol: "xmark") }
+                .accessibilityLabel("关闭").accessibilityIdentifier("closeDetail")
+        }
+        .buttonStyle(.plain).padding(.horizontal, 19).padding(.top, 24)
+    }
+}
+
+private struct DetailDate: View {
+    let date: Date
+    private static let formatter: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy.MM.dd H:mm"
+        return format
+    }()
+    var body: some View {
+        Text(Self.formatter.string(from: date)).font(.system(size: 16, design: .rounded))
+            .foregroundStyle(.secondary)
+    }
+}
+
 private struct RecordingDetails: View {
     @ObservedObject var audio: AudioStore
     let id: UUID
     @Environment(\.dismiss) private var dismiss
     @State private var confirm = false
     @State private var renaming = false
+    @State private var start = 0.0
 
     var body: some View {
-        NavigationStack {
-            if let item = audio.items.first(where: { $0.id == id }) {
+        if let item = audio.items.first(where: { $0.id == id }) {
+            VStack(spacing: 0) {
+                DetailBar(canDelete: audio.processingID != id, delete: { confirm = true },
+                          leading: { EmptyView() },
+                          share: { RecordingShare(audio: audio, clip: item, compact: true) },
+                          recording: true).zIndex(1)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack {
-                            Text(item.title).font(.title2.bold())
-                            Spacer()
-                            Button { renaming = true } label: {
-                                Image(systemName: "pencil").frame(width: 44,height: 44)
-                            }.accessibilityLabel("重命名").accessibilityIdentifier("renameClip")
-                        }
-                        Text(item.date.formatted()).foregroundStyle(.secondary)
-                        if let length = item.duration {
-                            Text(String(format: "%02d:%02d",Int(length) / 60,Int(length) % 60))
-                                .monospacedDigit().accessibilityIdentifier("savedDuration")
-                        }
-                        Button { audio.play(item) } label: {
-                            Label(audio.playing == id ? "停止播放" : "播放录音", systemImage: audio.playing == id ? "stop.circle" : "play.circle")
-                        }.actionGlass().disabled(audio.active && !audio.paused)
-                        if !item.summary.isEmpty { Text("摘要").font(.headline); Text(item.summary) }
-                        Text("转录文字").font(.headline)
-                        if audio.processingID == id { ProgressView("正在本机处理") }
-                        if !item.transcript.isEmpty { Text(item.transcript).textSelection(.enabled) }
-                        if audio.processingID != id { Text(item.status).foregroundStyle(.secondary) }
-                        HStack {
-                            Button("重新处理") { audio.process(item) }.disabled(audio.busy || audio.active)
-                            Spacer()
-                            Button("删除", role: .destructive) { confirm = true }.disabled(audio.processingID == id)
-                        }.actionGlass()
-                    }.frame(maxWidth: .infinity,alignment: .leading).padding()
-                }.navigationTitle("录音详情").navigationBarTitleDisplayMode(.inline)
-                    .sheet(isPresented: $renaming) { RenameClip(audio: audio,clip: item) }
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) { RecordingShare(audio: audio, clip: item) }
-                        ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
-                    }
-                    .confirmationDialog("删除本机录音及转录？",isPresented: $confirm) {
-                        Button("删除录音及转录",role: .destructive) { if audio.delete(item) { dismiss() } }
-                    }
+                    VStack(spacing: 0) {
+                        Text(item.title).font(.system(size: 28, weight: .medium, design: .rounded))
+                            .multilineTextAlignment(.center)
+                            .overlay {
+                                Button { renaming = true } label: {
+                                    Color.clear.frame(minHeight: 44).contentShape(Rectangle())
+                                }.accessibilityLabel("重命名").accessibilityIdentifier("renameClip")
+                            }
+                            .padding(.horizontal, 24)
+                        DetailDate(date: item.date).padding(.top, 3)
+                        AudioTimeline(audio: audio, clip: item, start: $start)
+                            .padding(.horizontal, 13).padding(.top, 32)
+                        transcript(item).padding(.horizontal, 24).padding(.top, 30)
+                    }.padding(.top, 71).padding(.bottom, 124)
+                }
+                .fadingTop()
+            }
+            .overlay(alignment: .bottom) { controls(item).padding(.bottom, 12) }
+            .presentationCornerRadius(48)
+            .presentationDragIndicator(.visible)
+            .sheet(isPresented: $renaming) { RenameClip(audio: audio,clip: item) }
+            .confirmationDialog("删除本机录音及转录？",isPresented: $confirm) {
+                Button("删除录音及转录",role: .destructive) { if audio.delete(item) { dismiss() } }
             }
         }
+    }
+
+    private func transcript(_ item: Clip) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("转录文字").fontWeight(.medium)
+            if audio.processingID == id { ProgressView("正在本机处理") }
+            if !item.transcript.isEmpty {
+                Text(item.transcript).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if !item.summary.isEmpty {
+                Text("摘要").fontWeight(.medium).padding(.top, 10)
+                Text(item.summary).textSelection(.enabled)
+            }
+            if audio.processingID != id && item.status != "已在本机处理" {
+                Text(item.status).foregroundStyle(.secondary)
+            }
+        }.font(.system(size: 18)).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func controls(_ item: Clip) -> some View {
+        ZStack {
+            Button { audio.togglePlayback(item, from: start) } label: {
+                Image(systemName: audio.playing == id ? "pause.fill" : "play.fill")
+                    .font(.system(size: 24)).foregroundStyle(.white)
+                    .frame(width: 57, height: 57).background(Palette.pink, in: Circle()).circleGlass()
+            }
+            .disabled(audio.active && !audio.paused)
+            .accessibilityLabel(audio.playing == id ? "暂停播放" : "播放录音")
+            .accessibilityIdentifier("detailPlayback")
+        }
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .leading) {
+            Button { audio.process(item) } label: { DetailIcon(symbol: "arrow.counterclockwise") }
+                .disabled(audio.busy || audio.active).padding(.leading, 48)
+                .accessibilityLabel("重新处理").accessibilityIdentifier("reprocess")
+        }.buttonStyle(.plain)
     }
 }
 
@@ -391,11 +481,14 @@ struct SearchDetails: View {
             .panel(13, interactive: false).allowsHitTesting(false)
     }
 
-    private var timestamp: String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy.MM.dd H:mm"
-        return format.string(from: item.date)
+    private var toolbar: some View {
+        DetailBar(delete: { confirm = true }, leading: {
+            if item.provider != nil || item.example { modelBadge }
+        }, share: {
+            if history.pending != item.id && (current.answer != nil || current.example) {
+                ReviewShare(entry: current, compact: true)
+            }
+        })
     }
 
     var body: some View {
@@ -414,13 +507,10 @@ struct SearchDetails: View {
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 3) {
-                        if !item.hasPhoto && (item.provider != nil || item.example) {
-                            modelBadge.padding(.bottom, 6)
-                        }
                         if !item.question.isEmpty {
                             Text(item.question).font(.system(size: 28, weight: .medium)).textSelection(.enabled)
                         }
-                        Text(timestamp).font(.system(size: 20)).foregroundStyle(.tertiary)
+                        DetailDate(date: item.date)
                     }
                     if history.pending == item.id {
                         StreamingAnswer(text: history.partial, size: 18)
@@ -433,14 +523,11 @@ struct SearchDetails: View {
                             Button("重试") { history.ask(current) }.disabled(history.pending != nil)
                         }
                     }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { actions }
-                        VStack(alignment: .leading, spacing: 12) { actions }
-                    }.actionGlass()
+
                 }
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28).padding(.top, item.hasPhoto ? 16 : 34).padding(.bottom, 40)
+                .padding(.horizontal, 25).padding(.top, item.hasPhoto ? 16 : 84).padding(.bottom, 40)
             }
             // Cancel only top overscroll, keeping the cover and text together at their original size.
             .visualEffect { [hasPhoto = item.hasPhoto] content, geometry in
@@ -449,11 +536,17 @@ struct SearchDetails: View {
         }
         .contentMargins(.top, 0, for: .scrollContent)
         .accessibilityIdentifier("reviewBody")
-        .overlay(alignment: .top) {
-            if item.hasPhoto && (item.provider != nil || item.example) {
-                modelBadge.padding(.top, 24)
+        .mask {
+            if item.hasPhoto { Color.black }
+            else {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 48)
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 36)
+                    Color.black
+                }
             }
         }
+        .overlay(alignment: .top) { toolbar }
         .presentationCornerRadius(48)
         .presentationDragIndicator(.visible)
         .accessibilityAction(.escape) { dismiss() }
@@ -462,10 +555,4 @@ struct SearchDetails: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        if history.pending != item.id && (current.answer != nil || current.example) {
-            ReviewShare(entry: current)
-        }
-        Button("删除此条回顾", role: .destructive) { confirm = true }
-    }
 }

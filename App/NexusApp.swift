@@ -10,6 +10,13 @@ struct NexusApp: App {
 enum Mode: String { case search, review, record }
 enum Popup { case mode, model }
 
+private struct ModelAnchor: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
 struct NexusRoot: View {
     @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .search
     @State private var profile = false
@@ -44,8 +51,16 @@ struct NexusRoot: View {
                     if popup == .mode {
                         picker.frame(maxWidth: .infinity, alignment: .leading)
                             .transition(.scale(scale: 0.6, anchor: .topLeading).combined(with: .opacity))
-                    } else {
-                        models.padding(.top, 48).transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
+                    }
+                }
+            }
+            .overlayPreferenceValue(ModelAnchor.self) { anchor in
+                if popup == .model, let anchor {
+                    GeometryReader { bounds in
+                        let label = bounds[anchor]
+                        let x = min(max(0, label.midX - 99.5), max(0, bounds.size.width - 199))
+                        models.transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
+                            .offset(x: x, y: label.maxY + 2)
                     }
                 }
             }
@@ -113,7 +128,9 @@ struct NexusRoot: View {
                         Text(modelName).lineLimit(1).minimumScaleFactor(0.72)
                         Glyph("Chevron").rotationEffect(.degrees(popup == .model ? 0 : 180))
                     }.frame(minHeight: 44)
-                }.padding(.leading, 16).accessibilityLabel("模型 " + modelName).accessibilityIdentifier("modelButton")
+                }
+                .anchorPreference(key: ModelAnchor.self, value: .bounds) { $0 }
+                .padding(.leading, 16).accessibilityLabel("模型 " + modelName).accessibilityIdentifier("modelButton")
             } else { Spacer(); Text(mode == .review ? "Review" : "记录") }
             Spacer()
             if searching {
@@ -200,15 +217,25 @@ private struct ProfileView: View {
     private let fill = Color(uiColor: .secondarySystemBackground)
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                Text("个人").frame(maxWidth: .infinity).frame(height: 48)
+        VStack(spacing: 0) {
+            Text("个人").frame(maxWidth: .infinity).frame(height: 48)
                     .overlay(alignment: .trailing) {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark").frame(width: 48,height: 48).panel(24)
                         }.buttonStyle(.plain).accessibilityLabel("关闭").accessibilityIdentifier("closeProfile")
                     }.padding(.horizontal, 20).padding(.top, 24)
-                heading("API").padding(.top, 18)
+                .zIndex(1)
+            ScrollView {
+                profileContent.padding(.top, 56)
+            }.fadingTop()
+        }
+        .font(.system(size: 20, design: .rounded))
+        .presentationCornerRadius(48).presentationDragIndicator(.visible)
+    }
+
+    private var profileContent: some View {
+        VStack(spacing: 0) {
+                heading("API")
                 VStack(spacing: 8) {
                     ForEach(models, id: \.self) { model in
                         UsageCard(name: model == Gemini.model ? "Gemini Helium" : model,
@@ -234,10 +261,7 @@ private struct ProfileView: View {
                     .padding(.horizontal, 24)
                 Text("FOR COMET ONLY USE").font(.system(size: 16, weight: .light, design: .serif))
                     .padding(.top, 18).padding(.bottom, 20)
-            }
         }
-        .font(.system(size: 20, design: .rounded))
-        .presentationCornerRadius(48).presentationDragIndicator(.visible)
     }
 
     private func heading(_ name: String) -> some View {
