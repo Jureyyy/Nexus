@@ -299,19 +299,19 @@ struct SearchDetails: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if item.hasPhoto {
-                Color.clear.aspectRatio(1, contentMode: .fit)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .overlay {
-                        LocalPhoto(url: history.photo(item), limit: 2048).scaledToFill()
-                    }
-                    .clipped()
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("回顾封面")
-                    .accessibilityIdentifier("reviewCover")
-            }
-            ScrollView {
+        ScrollView {
+            VStack(spacing: 0) {
+                if item.hasPhoto {
+                    Color.clear.aspectRatio(1, contentMode: .fit)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .overlay {
+                            LocalPhoto(url: history.photo(item), limit: 2048).scaledToFill()
+                        }
+                        .clipped()
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("回顾封面")
+                        .accessibilityIdentifier("reviewCover")
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 3) {
                         if !item.question.isEmpty {
@@ -335,8 +335,14 @@ struct SearchDetails: View {
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 28).padding(.top, item.hasPhoto ? 16 : 64).padding(.bottom, 40)
-            }.accessibilityIdentifier("reviewBody")
+            }
+            // Cancel only top overscroll, keeping the cover and text together at their original size.
+            .visualEffect { [hasPhoto = item.hasPhoto] content, geometry in
+                content.offset(y: hasPhoto ? -max(0, geometry.frame(in: .scrollView).minY) : 0)
+            }
         }
+        .contentMargins(.top, 0, for: .scrollContent)
+        .accessibilityIdentifier("reviewBody")
         .overlay(alignment: .top) {
             if item.provider != nil || item.example {
                 Text(item.example ? "本地示例" : "Gemini")

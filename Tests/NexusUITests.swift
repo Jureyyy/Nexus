@@ -141,14 +141,18 @@ final class NexusUITests: XCTestCase {
         let cover = app.descendants(matching: .any)["reviewCover"].firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 4))
         let origin = cover.frame
+        XCTAssertEqual(origin.minY, body.frame.minY, accuracy: 1)
         screenshot("cover-start")
         body.swipeUp()
         screenshot("cover-bottom")
-        XCTAssertEqual(cover.frame.minY, origin.minY, accuracy: 1)
-        XCTAssertEqual(cover.frame.height, origin.height, accuracy: 1)
+        XCTAssertTrue(app.buttons["删除此条回顾"].firstMatch.isHittable)
+        if cover.exists {
+            XCTAssertLessThan(cover.frame.maxY, origin.maxY - 20)
+        }
         body.swipeDown()
         screenshot("cover-return")
-        XCTAssertEqual(cover.frame.minY, origin.minY, accuracy: 1)
+        XCTAssertEqual(cover.frame.minY, body.frame.minY, accuracy: 1)
+        XCTAssertEqual(cover.frame.height, origin.height, accuracy: 1)
     }
 
     @MainActor
