@@ -136,6 +136,7 @@ struct NexusRoot: View {
             if searching {
                 Button { history.startConversation() } label: {
                     Image(systemName: "square.and.pencil").font(.system(size: 21))
+                        .offset(y: -1.5)
                         .frame(width: 48,height: 48).panel(24)
                 }
                 .disabled(history.pending != nil)

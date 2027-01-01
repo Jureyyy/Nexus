@@ -316,6 +316,9 @@ final class NexusUITests: XCTestCase {
         screenshot("wave-play")
         tap(app,"detailPlayback")
         XCTAssertEqual(app.buttons["detailPlayback"].label, "播放录音")
+        wave.pinch(withScale: 2.4, velocity: 2)
+        middle.press(forDuration: 0.18, thenDragTo: left)
+        screenshot("wave-zoom")
         tap(app,"renameClip")
         let field = app.textFields["clipName"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))

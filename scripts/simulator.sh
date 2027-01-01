@@ -62,7 +62,7 @@ manifest = root / "manifest.json"
 if manifest.exists():
     for test in json.loads(manifest.read_text()):
         for item in test.get("attachments", []):
-            for label in ("wave-detail", "wave-play", "profile-scroll", "profile-usage", "new-session", "answer-selection", "review-actions", "recording-share", "recording-actions", "recording-confirm", "review-share", "paused-review", "paused-record", "restored-record", "review-fade", "cover-start", "cover-bottom", "cover-return", "photo-preview", "photo-zoom", "gemini-menu", "long-chat-tail", "continuous-chat", "dots-first", "dots-next", "streaming-answer", "markdown-answer", "markdown-review", "waterfall-review"):
+            for label in ("wave-zoom", "wave-detail", "wave-play", "profile-scroll", "profile-usage", "new-session", "answer-selection", "review-actions", "recording-share", "recording-actions", "recording-confirm", "review-share", "paused-review", "paused-record", "restored-record", "review-fade", "cover-start", "cover-bottom", "cover-return", "photo-preview", "photo-zoom", "gemini-menu", "long-chat-tail", "continuous-chat", "dots-first", "dots-next", "streaming-answer", "markdown-answer", "markdown-review", "waterfall-review"):
                 if label in item.get("suggestedHumanReadableName", ""):
                     src = root / item["exportedFileName"]
                     shutil.copyfile(src, "out/screens/" + label + src.suffix)

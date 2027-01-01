@@ -36,7 +36,7 @@ struct AudioTimeline: View {
     @State private var zoom = 1.0
     @State private var origin = 0.0
     @GestureState private var magnification = 1.0
-    @GestureState private var drag: DragGesture.Value?
+    @GestureState private var previewTime: Double?
     private var playing: Bool { audio.playing == clip.id }
     private var duration: Double { max(0.001, clip.duration ?? wave?.duration ?? 0) }
     private var position: Double { audio.playbackTime(clip.id) ?? start }
@@ -53,8 +53,8 @@ struct AudioTimeline: View {
                     Text("无法读取波形").foregroundStyle(.secondary)
                 } else { ProgressView() }
                 HStack {
-                    if now > 0 || playing || drag != nil {
-                        Text(clock(now)).foregroundStyle(.secondary)
+                    if now > 0 || playing || previewTime != nil {
+                        Text(clock(previewTime ?? now)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text(clock(duration)).foregroundStyle(.secondary)
@@ -74,7 +74,10 @@ struct AudioTimeline: View {
             catch { if !Task.isCancelled { failed = true } }
         }
         .onChange(of: playing) { _, isPlaying in
-            if !isPlaying && audio.pausedPlayback != clip.id { start = 0; origin = 0 }
+            if !isPlaying {
+                start = audio.playbackTime(clip.id) ?? 0
+                origin = window(start - duration / zoom / 2, span: duration / zoom)
+            }
         }
     }
 
@@ -91,29 +94,34 @@ struct AudioTimeline: View {
         min(max(0, duration - span), max(0, t))
     }
 
+    private func dragTarget(_ value: DragGesture.Value, width: CGFloat, span: Double, now: Double) -> Double {
+        let time = zoom > 1
+            ? now - Double(value.translation.width / width) * span
+            : Double(value.location.x / width) * duration
+        return max(0, min(duration, time))
+    }
+
     private func plot(_ data: Waveform, at now: Double) -> some View {
         GeometryReader { proxy in
             let width = max(1, proxy.size.width)
             let scale = min(maxZoom, max(1, zoom * magnification))
             let span = duration / scale
             let base = window(playing || magnification != 1 ? now - span / 2 : origin, span: span)
-            let shift = Double((drag?.translation.width ?? 0) / width) * span
-            let left = window(base - (scale > 1 ? shift : 0), span: span)
-            let time = drag.map { scale > 1 ? now - shift : Double($0.location.x / width) * span } ?? now
+            let time = previewTime ?? now
+            let left = window(base + (scale > 1 ? time - now : 0), span: span)
             WavePlot(data: data, left: left / duration, fraction: span / duration,
                      progress: min(1, max(0, time / duration)))
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 4)
-                    .updating($drag) { value, state, _ in state = value }
+                .simultaneousGesture(DragGesture(minimumDistance: 6)
+                    .updating($previewTime) { value, state, _ in
+                        guard abs(value.translation.width) > abs(value.translation.height), magnification == 1 else { return }
+                        state = dragTarget(value, width: width, span: span, now: now)
+                    }
                     .onEnded { value in
-                        guard magnification == 1 else { return }
-                        if zoom > 1 {
-                            let offset = Double(value.translation.width / width) * span
-                            origin = window(base - offset, span: span)
-                            seek(now - offset)
-                        } else {
-                            seek(Double(value.location.x / width) * duration)
-                        }
+                        guard magnification == 1, abs(value.translation.width) > abs(value.translation.height) else { return }
+                        let target = dragTarget(value, width: width, span: span, now: now)
+                        if zoom > 1 { origin = window(base + target - now, span: span) }
+                        seek(target)
                     })
                 .simultaneousGesture(MagnifyGesture()
                     .updating($magnification) { value, state, _ in state = Double(value.magnification) }
@@ -125,7 +133,7 @@ struct AudioTimeline: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("audioWaveform")
                 .accessibilityLabel("录音波形")
-                .accessibilityValue(clock(now))
+                .accessibilityValue(clock(time))
                 .accessibilityHint("轻点或拖动定位，双指缩放后左右拖动浏览")
                 .accessibilityAdjustableAction { direction in
                     seek(now + (direction == .increment ? 5 : -5))
