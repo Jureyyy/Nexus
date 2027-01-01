@@ -50,19 +50,7 @@ private struct ReviewShare: View {
     }
 }
 
-private struct MenuBounds: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? { nil }
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        if let next = nextValue() { value = next }
-    }
-}
-
-private struct CardTapStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
-}
-
 struct ReviewView: View {
-    @State private var menuID: UUID?
     @Binding var mode: Mode
     @ObservedObject var audio: AudioStore
     @ObservedObject var history: SearchHistory
@@ -94,20 +82,6 @@ struct ReviewView: View {
         }
         .frame(maxWidth: .infinity,maxHeight: .infinity)
         .overlay(alignment: .bottom) { bar.padding(.bottom, 20) }
-        .overlayPreferenceValue(MenuBounds.self) { anchor in
-            if let anchor, let id = menuID {
-                GeometryReader { proxy in
-                    let rect = proxy[anchor]
-                    let x = min(max(rect.midX, 101), proxy.size.width - 101)
-                    let y = rect.maxY + 160 < proxy.size.height ? rect.maxY + 8 : max(0, rect.minY - 152)
-                    Color.clear.contentShape(Rectangle()).onTapGesture { menuID = nil }
-                    menuActions(id)
-                        .offset(x: x - 101, y: y)
-                        .transition(.opacity)
-                }
-            }
-        }
-        .onChange(of: mode) { _, _ in menuID = nil }
         .sheet(item: $selected, onDismiss: { audio.stopPlayback() }) { clip in
             RecordingDetails(audio: audio, id: clip.id)
         }
@@ -158,18 +132,16 @@ struct ReviewView: View {
     private var bar: some View {
         ZStack(alignment: .trailing) {
             ZStack(alignment: .leading) {
-                Color.clear.frame(width: 160,height: 63)
-                    .navigationGlass()
-                    .allowsHitTesting(false)
                 GlassSelection(dragging: dragging != nil, reduceMotion: reduceMotion)
                     .offset(x: 5 + (dragging?.x ?? (recording ? 75 : 0)), y: dragging?.y ?? 0)
                     .animation(reduceMotion || dragging != nil ? nil : .spring(duration: 0.32, bounce: 0.2),value: dragging)
                 HStack(spacing: 0) {
                     tab(.review, "回顾", "ReviewBlack")
                     tab(.record, "记录", "FeatherBlack")
-                }.padding(.horizontal, 5)
+                }.padding(5)
             }
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
+            .navigationGlass()
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .updating($dragging) { value, offset, _ in
                     let x = value.location.x - 42.5
@@ -213,41 +185,6 @@ struct ReviewView: View {
             .accessibilityIdentifier("tab-" + page.rawValue)
     }
 
-    private func menuActions(_ id: UUID) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let clip = audio.items.first(where: { $0.id == id }) {
-                Button("重命名", systemImage: "pencil") { menuID = nil; renaming = clip }
-                Divider()
-                RecordingShare(audio: audio, clip: clip)
-                Divider()
-                Button("删除", systemImage: "trash", role: .destructive) { menuID = nil; deleting = clip }
-                    .foregroundStyle(.red).disabled(audio.processingID == id)
-            } else if let item = history.entries.first(where: { $0.id == id }) {
-                if history.pending != id && (item.answer != nil || item.example) {
-                    ReviewShare(entry: item)
-                    Divider()
-                }
-                Button("删除", systemImage: "trash", role: .destructive) { menuID = nil; removing = item }
-                    .foregroundStyle(.red)
-            }
-        }
-        .buttonStyle(ActionRowStyle())
-        .padding(.horizontal, 16).padding(.vertical, 5)
-        .frame(width: 202).panel(22)
-        .accessibilityAction(.escape) { menuID = nil }
-    }
-
-    private struct ActionRowStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle()).opacity(configuration.isPressed ? 0.55 : 1)
-        }
-    }
-
-    private func showMenu(_ id: UUID) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { menuID = id }
-    }
-
     private var questions: some View {
         VStack(spacing: 14) {
             cards(history.chat)
@@ -262,7 +199,7 @@ struct ReviewView: View {
     private func cards(_ entries: [SearchEntry]) -> some View {
         WaterfallLayout {
             ForEach(entries) { item in
-                Button { if menuID == nil { entry = item } } label: {
+                Button { entry = item } label: {
                     VStack(alignment: .leading,spacing: 10) {
                         if item.hasPhoto {
                             Color.clear.frame(height: 120).overlay {
@@ -279,11 +216,13 @@ struct ReviewView: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground))
                         .clipShape(.rect(cornerRadius: 30)).contentShape(Rectangle())
                 }.accessibilityIdentifier("questionCard")
-                .buttonStyle(CardTapStyle())
-                .scaleEffect(menuID == item.id && !reduceMotion ? 1.025 : 1)
-                .anchorPreference(key: MenuBounds.self, value: .bounds) { menuID == item.id ? $0 : nil }
-                .simultaneousGesture(LongPressGesture(minimumDuration: 0.38).onEnded { _ in showMenu(item.id) })
-                .accessibilityAction(named: "更多操作") { showMenu(item.id) }
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .contextMenu {
+                    if history.pending != item.id && (item.answer != nil || item.example) {
+                        ReviewShare(entry: item)
+                    }
+                    Button("删除", systemImage: "trash", role: .destructive) { removing = item }
+                }
             }
         }
     }
@@ -296,11 +235,11 @@ struct ReviewView: View {
                 }
                 ForEach(audio.items) { item in
                     ZStack(alignment: .bottomTrailing) {
-                        Button { if menuID == nil { selected = item } } label: {
+                        Button { selected = item } label: {
                             card(item.title, preview(item), item.date, saved: true)
                         }.accessibilityIdentifier("recordingCard")
-                        .buttonStyle(CardTapStyle())
-                        Button { if menuID == nil { audio.play(item) } } label: {
+                        .buttonStyle(.plain)
+                        Button { audio.play(item) } label: {
                             Image(systemName: audio.playing == item.id ? "stop.circle" : "play.circle")
                                 .font(.system(size: 29,weight: .regular))
                                 .frame(width: 44,height: 44).contentShape(Rectangle())
@@ -310,10 +249,13 @@ struct ReviewView: View {
                         .disabled(audio.active && !audio.paused)
                         .padding(.trailing,9).padding(.bottom,5)
                     }
-                    .scaleEffect(menuID == item.id && !reduceMotion ? 1.025 : 1)
-                    .anchorPreference(key: MenuBounds.self, value: .bounds) { menuID == item.id ? $0 : nil }
-                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.38).onEnded { _ in showMenu(item.id) })
-                    .accessibilityAction(named: "更多操作") { showMenu(item.id) }
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 30, style: .continuous))
+                    .contextMenu {
+                        Button("重命名", systemImage: "pencil") { renaming = item }
+                        RecordingShare(audio: audio, clip: item)
+                        Button("删除", systemImage: "trash", role: .destructive) { deleting = item }
+                            .disabled(audio.processingID == item.id)
+                    }
                 }
             }
         }.padding(.vertical,1)
@@ -375,7 +317,7 @@ private struct RecordingDetails: View {
                         }
                         Button { audio.play(item) } label: {
                             Label(audio.playing == id ? "停止播放" : "播放录音", systemImage: audio.playing == id ? "stop.circle" : "play.circle")
-                        }.buttonStyle(.bordered).disabled(audio.active && !audio.paused)
+                        }.actionGlass().disabled(audio.active && !audio.paused)
                         if !item.summary.isEmpty { Text("摘要").font(.headline); Text(item.summary) }
                         Text("转录文字").font(.headline)
                         if audio.processingID == id { ProgressView("正在本机处理") }
@@ -385,7 +327,7 @@ private struct RecordingDetails: View {
                             Button("重新处理") { audio.process(item) }.disabled(audio.busy || audio.active)
                             Spacer()
                             Button("删除", role: .destructive) { confirm = true }.disabled(audio.processingID == id)
-                        }.buttonStyle(.bordered)
+                        }.actionGlass()
                     }.frame(maxWidth: .infinity,alignment: .leading).padding()
                 }.navigationTitle("录音详情").navigationBarTitleDisplayMode(.inline)
                     .sheet(isPresented: $renaming) { RenameClip(audio: audio,clip: item) }
@@ -471,23 +413,21 @@ struct SearchDetails: View {
                         }
                         Text(timestamp).font(.system(size: 20)).foregroundStyle(.tertiary)
                     }
-                    if (history.pending == item.id ? history.pendingMode != .off : current.usedWebTool) {
-                        WebAnswer(history: history, item: current, size: 18)
-                    } else if history.pending == item.id {
+                    if history.pending == item.id {
                         StreamingAnswer(text: history.partial, size: 18)
                     } else {
                         MarkdownAnswer(current.response, size: 18)
                         if let failure = current.failure, current.answer != nil {
                             Text(failure).font(.caption).foregroundStyle(.secondary)
                         }
-                        if current.provider != nil && (current.answer == nil || current.failure != nil) && Gemini.configured {
+                        if current.canRetry && Gemini.configured {
                             Button("重试") { history.ask(current) }.disabled(history.pending != nil)
                         }
                     }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) { actions }
                         VStack(alignment: .leading, spacing: 12) { actions }
-                    }.buttonStyle(.bordered)
+                    }.actionGlass()
                 }
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -504,7 +444,7 @@ struct SearchDetails: View {
             if item.provider != nil || item.example {
                 Text(item.example ? "本地示例" : "Gemini")
                     .font(.system(size: 16)).padding(.horizontal, 9).frame(height: 26)
-                    .panel(13).padding(.top, 24).allowsHitTesting(false)
+                    .panel(13, interactive: false).padding(.top, 24).allowsHitTesting(false)
             }
         }
         .presentationCornerRadius(48)

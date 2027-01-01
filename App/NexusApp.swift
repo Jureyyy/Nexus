@@ -19,10 +19,7 @@ struct NexusRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     private var searching: Bool { mode == .search }
-    private var modelName: String {
-        if history.webMode != .off { return "Gemini 2.5 Flash-Lite" }
-        return Gemini.configured ? "Gemini Helium" : "Nexus mini"
-    }
+    private var modelName: String { Gemini.configured ? "Gemini Helium" : "Nexus mini" }
 
     var body: some View {
         GeometryReader { proxy in
@@ -105,7 +102,7 @@ struct NexusRoot: View {
             } label: {
                 Image(searching ? "StarWhite" : "StarBlack").frame(width: 48,height: 48)
                     .background(searching ? Palette.pink : Palette.blue, in: Circle())
-                    .shadow(color: .black.opacity(0.1), radius: 16, y: 3)
+                    .circleGlass()
             }.accessibilityLabel("切换模式")
             Spacer()
             if searching {

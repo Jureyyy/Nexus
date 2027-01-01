@@ -37,8 +37,9 @@ final class NexusUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["NEXUS_API_FIXTURE"] = "1"
         app.launchEnvironment["NEXUS_CHAT_FIXTURE"] = "1"
-        app.launchArguments = ["-mode","search","-draft","First turn"]
+        app.launchArguments = ["-mode","search","-draft","First turn","-webMode","active"]
         app.launch()
+        XCTAssertFalse(app.descendants(matching: .any)["webMode"].firstMatch.exists)
         tap(app, "发送")
         XCTAssertTrue(answer(app, "Orchid 806").waitForExistence(timeout: 6))
         app.terminate()
@@ -371,21 +372,5 @@ final class NexusUITests: XCTestCase {
         XCTAssertGreaterThan(left.height, right.height)
         XCTAssertEqual(next.minX, right.minX, accuracy: 2)
         XCTAssertEqual(next.minY - right.maxY, 16, accuracy: 2)
-    }
-
-    @MainActor
-    func testWebModes() {
-        let app = launch()
-        tap(app, "webMode")
-        screenshot("web-menu")
-        tap(app, "自动搜索")
-        XCTAssertTrue(app.buttons["webMode"].label.contains("自动搜索"))
-        tap(app, "webMode")
-        tap(app, "主动搜索")
-        XCTAssertTrue(app.buttons["modelButton"].label.contains("2.5 Flash-Lite"))
-        screenshot("web-active")
-        tap(app, "webMode")
-        tap(app, "关闭搜索")
-        XCTAssertTrue(app.buttons["webMode"].label.contains("关闭搜索"))
     }
 }

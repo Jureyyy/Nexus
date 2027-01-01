@@ -3,15 +3,21 @@ import SwiftUI
 struct GlassSelection: View {
     let dragging: Bool
     let reduceMotion: Bool
-    @Environment(\.colorScheme) private var scheme
+    @ViewBuilder private var lens: some View {
+        if #available(iOS 26, *), dragging {
+            Color.clear.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            Capsule().fill(.primary.opacity(0.09))
+        }
+    }
+
     var body: some View {
-        Capsule()
-            .fill(.white.opacity(scheme == .dark ? 0.16 : dragging ? 0.80 : 0.64))
-            .frame(width: 75,height: 53)
-            .scaleEffect(x: dragging && !reduceMotion ? 1.2 : 1,
-                         y: dragging && !reduceMotion ? 1.28 : 1)
+        lens
+            .frame(width: dragging && !reduceMotion ? 90 : 75,
+                   height: dragging && !reduceMotion ? 68 : 53)
+            .frame(width: 75, height: 53)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: dragging)
-            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -69,10 +75,26 @@ extension View {
         }
     }
 
-    @ViewBuilder func panel(_ radius: CGFloat) -> some View {
+    @ViewBuilder func actionGlass() -> some View {
+        if #available(iOS 26, *) {
+            buttonStyle(.glass)
+        } else {
+            buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder func circleGlass() -> some View {
+        if #available(iOS 26, *) {
+            contentShape(Circle()).glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder func panel(_ radius: CGFloat, interactive: Bool = true) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(iOS 26, *) {
-            glassEffect(.regular, in: shape)
+            glassEffect(.regular.interactive(interactive), in: shape)
         } else {
             background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(.white.opacity(0.45), lineWidth: 0.8))
