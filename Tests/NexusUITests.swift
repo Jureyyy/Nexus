@@ -57,6 +57,16 @@ final class NexusUITests: XCTestCase {
         let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Copy", "复制"])).firstMatch
         if copy.exists && copy.isHittable { copy.tap() }
         app.terminate()
+        app.launchArguments = ["-mode","search"]
+        app.launch()
+        tap(app, "newChat")
+        XCTAssertTrue(app.staticTexts["First turn"].waitForNonExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["newChat"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["First turn"].exists)
+        screenshot("new-session")
+        app.terminate()
         app.launchArguments = ["-mode","review"]
         app.launch()
         let cards = app.buttons.matching(identifier: "questionCard")
@@ -135,6 +145,12 @@ final class NexusUITests: XCTestCase {
         XCTAssertGreaterThan(multiline.frame.height, next.frame.height)
         XCTAssertGreaterThan(next.frame.minY, multiline.frame.maxY)
         screenshot("markdown-answer")
+        tap(app, "profile")
+        XCTAssertTrue(app.staticTexts["34"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["87"].exists)
+        XCTAssertTrue(app.staticTexts["1"].exists)
+        screenshot("profile-usage")
+        tap(app, "closeProfile")
         app.terminate()
         app.launchArguments = ["-mode","review"]
         app.launch()

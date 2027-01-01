@@ -385,6 +385,12 @@ struct SearchDetails: View {
     @Environment(\.dismiss) private var dismiss
     private var current: SearchEntry { history.entries.first { $0.id == item.id } ?? item }
 
+    private var modelBadge: some View {
+        Text(item.example ? "本地示例" : "Gemini")
+            .font(.system(size: 16)).padding(.horizontal, 9).frame(height: 26)
+            .panel(13, interactive: false).allowsHitTesting(false)
+    }
+
     private var timestamp: String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
@@ -408,6 +414,9 @@ struct SearchDetails: View {
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 3) {
+                        if !item.hasPhoto && (item.provider != nil || item.example) {
+                            modelBadge.padding(.bottom, 6)
+                        }
                         if !item.question.isEmpty {
                             Text(item.question).font(.system(size: 28, weight: .medium)).textSelection(.enabled)
                         }
@@ -431,7 +440,7 @@ struct SearchDetails: View {
                 }
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28).padding(.top, item.hasPhoto ? 16 : 64).padding(.bottom, 40)
+                .padding(.horizontal, 28).padding(.top, item.hasPhoto ? 16 : 34).padding(.bottom, 40)
             }
             // Cancel only top overscroll, keeping the cover and text together at their original size.
             .visualEffect { [hasPhoto = item.hasPhoto] content, geometry in
@@ -441,10 +450,8 @@ struct SearchDetails: View {
         .contentMargins(.top, 0, for: .scrollContent)
         .accessibilityIdentifier("reviewBody")
         .overlay(alignment: .top) {
-            if item.provider != nil || item.example {
-                Text(item.example ? "本地示例" : "Gemini")
-                    .font(.system(size: 16)).padding(.horizontal, 9).frame(height: 26)
-                    .panel(13, interactive: false).padding(.top, 24).allowsHitTesting(false)
+            if item.hasPhoto && (item.provider != nil || item.example) {
+                modelBadge.padding(.top, 24)
             }
         }
         .presentationCornerRadius(48)

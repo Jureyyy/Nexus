@@ -6,6 +6,7 @@ struct SearchEntry: Codable, Identifiable, Sendable {
     let date: Date
     let question: String
     let hasPhoto: Bool
+    var session: String?
     var provider: String?
     var answer: String?
     var failure: String?
@@ -55,12 +56,25 @@ final class ConversationStore {
                   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
                   original TEXT NOT NULL, digest TEXT NOT NULL, important INTEGER NOT NULL)
                 """)
+            if try !run("PRAGMA table_info(turns)").contains(where: { $0[1] == "conversation" }) {
+                try transaction {
+                    try run("ALTER TABLE turns ADD COLUMN conversation TEXT")
+                    try run("UPDATE turns SET conversation=(SELECT uuid FROM session WHERE slot=1)")
+                }
+            }
+            try run("CREATE INDEX IF NOT EXISTS byConversation ON turns(conversation, seq)")
             try run("CREATE INDEX IF NOT EXISTS salient ON turns(important, seq)")
             try run("CREATE TABLE IF NOT EXISTS terms (term TEXT, seq INTEGER, PRIMARY KEY(term,seq)) WITHOUT ROWID")
             try run("CREATE INDEX IF NOT EXISTS byTurn ON terms(seq)")
         }
         guard let id = try run("SELECT uuid FROM session WHERE slot=1").first?.first else { throw StoreError.database }
         sessionID = id
+    }
+
+    func newSession() throws {
+        let next = UUID().uuidString
+        try run("UPDATE session SET uuid=? WHERE slot=1", [next])
+        sessionID = next
     }
 
     deinit { sqlite3_close(db) }
@@ -110,8 +124,12 @@ final class ConversationStore {
 
     func page(before id: UUID? = nil, count: Int) throws -> [SearchEntry] {
         let bound = try id.map { try sequence($0) } ?? String(Int64.max)
-        return try run("SELECT original FROM turns WHERE seq < ? ORDER BY seq DESC LIMIT ?", [bound, String(count)])
-            .map { try Self.decode($0[0]) }
+        return try run("SELECT original,conversation FROM turns WHERE seq < ? ORDER BY seq DESC LIMIT ?", [bound, String(count)])
+            .map { row in
+                var entry = try Self.decode(row[0])
+                entry.session = row[1]
+                return entry
+            }
     }
 
     private static func decode(_ raw: String) throws -> SearchEntry {
@@ -130,10 +148,10 @@ final class ConversationStore {
         let words = ConversationMemory.terms(entry.question + "\n" + (entry.answer ?? ""))
         try transaction {
             try run("""
-                INSERT INTO turns(id,original,digest,important) VALUES (?,?,?,?)
+                INSERT INTO turns(id,original,digest,important,conversation) VALUES (?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET original=excluded.original,
                   digest=excluded.digest,important=excluded.important
-                """, [id, raw, memory, ConversationMemory.important(entry.question) ? "1" : "0"])
+                """, [id, raw, memory, ConversationMemory.important(entry.question) ? "1" : "0", entry.session ?? sessionID])
             let seq = try sequence(entry.id)
             try run("DELETE FROM terms WHERE seq=?", [seq])
             // Bound the number of parameters per statement, independent of turn length.
@@ -159,7 +177,10 @@ final class ConversationStore {
         try run("BEGIN")
         defer { _ = try? run("ROLLBACK") }
         let before = try sequence(item.id)
-        let rows = try run("SELECT seq,original FROM turns WHERE seq < ? ORDER BY seq DESC LIMIT 8", [before])
+        guard let owner = try run("SELECT conversation FROM turns WHERE seq=?", [before]).first?.first else {
+            throw StoreError.missingTurn
+        }
+        let rows = try run("SELECT seq,original FROM turns WHERE conversation=? AND seq < ? ORDER BY seq DESC LIMIT 8", [owner, before])
         var boundary = before
         var recent = ""
         for row in rows {
@@ -175,10 +196,10 @@ final class ConversationStore {
             boundary = row[0]
         }
         var memory = try run("""
-            SELECT seq,digest FROM turns WHERE seq < ? AND important=1 ORDER BY seq DESC LIMIT 6
-            """, [boundary])
-        memory += try run("SELECT seq,digest FROM turns WHERE seq < ? ORDER BY seq DESC LIMIT 10", [boundary])
-        memory += try run("SELECT seq,digest FROM turns WHERE seq < ? ORDER BY seq LIMIT 2", [boundary])
+            SELECT seq,digest FROM turns WHERE conversation=? AND seq < ? AND important=1 ORDER BY seq DESC LIMIT 6
+            """, [owner, boundary])
+        memory += try run("SELECT seq,digest FROM turns WHERE conversation=? AND seq < ? ORDER BY seq DESC LIMIT 10", [owner, boundary])
+        memory += try run("SELECT seq,digest FROM turns WHERE conversation=? AND seq < ? ORDER BY seq LIMIT 2", [owner, boundary])
         var summary = ""
         var used = Set<String>()
         for row in memory where used.insert(row[0]).inserted {
@@ -193,10 +214,10 @@ final class ConversationStore {
             let slots = Array(repeating: "?", count: keys.count).joined(separator: ",")
             let hits = try run("""
                 SELECT seq,original FROM turns WHERE seq IN (
-                  SELECT seq FROM terms WHERE term IN (\(slots)) AND seq < ?
+                  SELECT terms.seq FROM terms JOIN turns USING(seq) WHERE conversation=? AND term IN (\(slots)) AND seq < ?
                   GROUP BY seq ORDER BY COUNT(*) DESC,seq DESC LIMIT 3
                 ) ORDER BY seq
-                """, keys + [boundary])
+                """, [owner] + keys + [boundary])
             for row in hits {
                 let turn = try Self.decode(row[1])
                 matches += "#\(row[0]) " + ConversationMemory.edges(ConversationMemory.excerpt(turn, keys: Set(keys)), limit: 1300) + "\n"

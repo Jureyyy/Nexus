@@ -30,7 +30,7 @@ struct ChatView: View {
             return [SearchEntry(id: UUID(),date: .now,question: "什么是Nexus AI？",hasPhoto: false)]
         }
         #endif
-        return history.chat
+        return history.currentMessages
     }
 
     var bottomInset: CGFloat
@@ -53,7 +53,7 @@ struct ChatView: View {
                     }.accessibilityLabel("移除照片")
                 }.padding(.horizontal,10)
             }
-            if Gemini.configured && history.attachment == nil && history.chat.isEmpty {
+            if Gemini.configured && history.attachment == nil && history.chat.first?.session != history.activeSession {
                 Text("Gemini 将处理本次消息及相关会话文字").font(.caption2).foregroundStyle(.secondary)
             }
             HStack(spacing: 5) {
@@ -141,7 +141,7 @@ struct ChatView: View {
         ScrollView {
             VStack(spacing: 0) {
                 Color.clear.frame(height: 38)
-                if history.hasOlder {
+                if history.hasCurrentOlder {
                     Button("加载更早的消息") {
                         following = false
                         let anchor = history.chat.last?.id

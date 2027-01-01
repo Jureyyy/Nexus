@@ -7,6 +7,20 @@ final class SearchHistory: ObservableObject {
     @Published private(set) var hasOlder = false
     @Published private(set) var legacy: [SearchEntry] = []
     var entries: [SearchEntry] { chat + legacy }
+    @Published private(set) var activeSession = ""
+    var currentMessages: [SearchEntry] { Array(chat.prefix { $0.session == activeSession }) }
+    var hasCurrentOlder: Bool { hasOlder && chat.last?.session == activeSession }
+
+    func startConversation() {
+        guard let store, pending == nil else { return }
+        do {
+            try store.newSession()
+            attachment = nil
+            UserDefaults.standard.removeObject(forKey: "draft")
+            activeSession = store.sessionID
+        } catch { self.error = "新建对话失败，当前对话已保留。" }
+    }
+
     private var store: ConversationStore?
     private let pageSize = 30
     private var lastCheckpoint = ContinuousClock.now
@@ -39,6 +53,7 @@ final class SearchHistory: ObservableObject {
             chat = Array(page.prefix(pageSize))
             hasOlder = page.count > pageSize
             store = database
+            activeSession = database.sessionID
         } catch { self.error = "无法打开当前会话。请检查本机存储后重新打开应用。" }
         if FileManager.default.fileExists(atPath: index.path) {
             do { legacy = try JSONDecoder().decode([SearchEntry].self, from: Data(contentsOf: index)) }
@@ -63,6 +78,7 @@ final class SearchHistory: ObservableObject {
         guard let store else { error = "无法打开本地回顾。"; return nil }
         guard pending == nil else { return nil }
         var item = SearchEntry(id: UUID(), date: .now, question: question, hasPhoto: attachment != nil)
+        item.session = activeSession
         if Gemini.configured { item.provider = Gemini.model }
         do {
             try attachment?.write(to: photo(item), options: [.atomic, .completeFileProtection])

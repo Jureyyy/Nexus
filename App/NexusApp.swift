@@ -12,6 +12,7 @@ enum Popup { case mode, model }
 
 struct NexusRoot: View {
     @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .search
+    @State private var profile = false
     @State private var popup: Popup?
     @StateObject private var history = SearchHistory()
     @StateObject private var audio = AudioStore()
@@ -33,6 +34,7 @@ struct NexusRoot: View {
                     }
                     if searching {
                         ChatView(history: history, bottomInset: proxy.safeAreaInsets.bottom > 50 ? 10 : 20)
+                            .id(history.activeSession)
                     } else {
                         ReviewView(mode: $mode, audio: audio, history: history)
                     }
@@ -67,6 +69,7 @@ struct NexusRoot: View {
             }
         }
         #endif
+        .sheet(isPresented: $profile) { ProfileView() }
         .buttonStyle(.plain)
         .onChange(of: phase) { _, next in
             if next == .background { history.checkpoint(); audio.suspend() }
@@ -104,17 +107,26 @@ struct NexusRoot: View {
                     .background(searching ? Palette.pink : Palette.blue, in: Circle())
                     .circleGlass()
             }.accessibilityLabel("切换模式")
-            Spacer()
             if searching {
                 Button { popup = .model } label: {
                     HStack(spacing: 6) {
                         Text(modelName).lineLimit(1).minimumScaleFactor(0.72)
                         Glyph("Chevron").rotationEffect(.degrees(popup == .model ? 0 : 180))
                     }.frame(minHeight: 44)
-                }.accessibilityLabel("模型 " + modelName).accessibilityIdentifier("modelButton")
-            } else { Text(mode == .review ? "Review" : "记录") }
+                }.padding(.leading, 16).accessibilityLabel("模型 " + modelName).accessibilityIdentifier("modelButton")
+            } else { Spacer(); Text(mode == .review ? "Review" : "记录") }
             Spacer()
-            Glyph("Account").frame(width: 48,height: 48).panel(24).accessibilityLabel("账户，暂未开放")
+            if searching {
+                Button { history.startConversation() } label: {
+                    Image(systemName: "square.and.pencil").font(.system(size: 21))
+                        .frame(width: 48,height: 48).panel(24)
+                }
+                .disabled(history.pending != nil)
+                .accessibilityLabel("新建对话").accessibilityIdentifier("newChat")
+            }
+            Button { profile = true } label: {
+                Glyph("Account").frame(width: 48,height: 48).panel(24)
+            }.accessibilityLabel("个人").accessibilityIdentifier("profile")
         }.font(.system(size: 20, design: .rounded))
     }
 
@@ -177,5 +189,85 @@ private struct ModelMenu: View {
         }
         .font(.system(size: 16,design: .rounded))
         .padding(.horizontal,24).padding(.vertical,10).frame(width: 199).panel(25)
+    }
+}
+
+private struct ProfileView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var usage = ModelUsage.shared
+    private var models: [String] { Set(usage.models.keys).union([Gemini.model]).sorted() }
+    private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    private let fill = Color(uiColor: .secondarySystemBackground)
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("个人").frame(maxWidth: .infinity).frame(height: 48)
+                    .overlay(alignment: .trailing) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark").frame(width: 48,height: 48).panel(24)
+                        }.buttonStyle(.plain).accessibilityLabel("关闭").accessibilityIdentifier("closeProfile")
+                    }.padding(.horizontal, 20).padding(.top, 24)
+                heading("API").padding(.top, 18)
+                VStack(spacing: 8) {
+                    ForEach(models, id: \.self) { model in
+                        UsageCard(name: model == Gemini.model ? "Gemini Helium" : model,
+                                  totals: usage.models[model] ?? .init())
+                            .background(fill, in: shape)
+                    }
+                    Button {} label: {
+                        Label("加入其他模型", systemImage: "plus").font(.system(size: 17))
+                            .frame(maxWidth: .infinity).frame(height: 83).background(fill, in: shape)
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).disabled(true)
+                }.padding(.horizontal, 13)
+                heading("关于").padding(.top, 36)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nexus Test").font(.system(size: 23, design: .rounded))
+                    Text("更新日期:2027/1/1").font(.system(size: 16))
+                }.foregroundStyle(.white).padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, minHeight: 97, alignment: .leading)
+                    .background(Palette.pink, in: shape).padding(.horizontal, 24)
+                heading("制作").padding(.top, 36)
+                Text("本应用由OpenAI Codex辅助开发\nFigma制作原创设计")
+                    .font(.system(size: 16)).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 76).background(fill, in: shape)
+                    .padding(.horizontal, 24)
+                Text("FOR COMET ONLY USE").font(.system(size: 16, weight: .light, design: .serif))
+                    .padding(.top, 18).padding(.bottom, 20)
+            }
+        }
+        .font(.system(size: 20, design: .rounded))
+        .presentationCornerRadius(48).presentationDragIndicator(.visible)
+    }
+
+    private func heading(_ name: String) -> some View {
+        Text(name).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 28).padding(.bottom, 16)
+    }
+}
+
+private struct UsageCard: View {
+    let name: String
+    let totals: ModelUsage.Totals
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name).font(.system(size: 24, weight: .bold, design: .rounded)).padding(.bottom, 9)
+            row("输入Tokens", totals.input)
+            row("输出Tokens", totals.output)
+            row("总请求", totals.requests)
+            if totals.reported < totals.requests {
+                Text("部分请求尚未返回完整用量，仅累计已收到的 Tokens。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.leading, 28).padding(.trailing, 22).padding(.top, 22).padding(.bottom, 16)
+    }
+
+    private func row(_ label: String, _ value: Int) -> some View {
+        HStack {
+            Text(label).font(.system(size: 16))
+            Spacer()
+            Text(String(value)).font(.system(size: 18, design: .rounded))
+                .monospacedDigit().contentTransition(.numericText())
+        }.frame(minHeight: 39)
     }
 }

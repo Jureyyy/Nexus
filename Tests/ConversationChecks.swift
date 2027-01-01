@@ -59,6 +59,16 @@ struct ConversationChecks {
         precondition(saved.response.contains("未保存"))
         let ordinary = SearchEntry(id: UUID(), date: Date(), question: "新问题", hasPhoto: false, provider: "gemini-helium")
         precondition(ordinary.canRetry)
+        try store.newSession()
+        let fresh = try ConversationStore(url: url, reading: true)
+        precondition(fresh.sessionID == store.sessionID && fresh.sessionID != session)
+        try store.save(ordinary)
+        let isolated = try fresh.context(for: ordinary)
+        precondition(isolated.isEmpty)
+        let review = try fresh.page(count: 2)
+        precondition(review.first?.session == fresh.sessionID && review.last?.session == session)
+        let retry = try fresh.context(for: query)
+        precondition(retry.contains("靛蓝色"))
         print("Conversation checks passed: session, paging, retrieval, deletion, summary, isolation, large messages")
     }
 }

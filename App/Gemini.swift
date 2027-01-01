@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// The unsigned distribution package receives the credential locally, after CI.
@@ -26,6 +27,7 @@ enum Gemini {
     private struct Stream {
         var text = ""
         var complete = false
+        var usage: (Int?, Int?) = (nil, nil)
         private var lastUpdate = ContinuousClock.now
 
         mutating func receive(_ line: String, publish: @MainActor (String) -> Void) async throws {
@@ -46,7 +48,12 @@ enum Gemini {
                     lastUpdate = .now
                     await publish(text)
                 }
-            case "interaction.completed": complete = true
+            case "interaction.completed":
+                complete = true
+                if let interaction = event["interaction"] as? [String:Any],
+                   let counts = interaction["usage"] as? [String:Any] {
+                    usage = (counts["total_input_tokens"] as? Int, counts["total_output_tokens"] as? Int)
+                }
             case "interaction.failed", "error": throw Failure("Gemini 生成中断，请重试。")
             default: break
             }
@@ -91,12 +98,14 @@ enum Gemini {
                 }
                 throw Failure("Unexpected conversation context")
             }
+            await ModelUsage.shared.started(model)
             let observeDots = ProcessInfo.processInfo.environment["NEXUS_TEST_DOTS"] == "1"
             try await Task.sleep(for: .milliseconds(observeDots ? 5000 : 450))
             try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"## Gemini fixture reply"}}"###, publish: publish)
             try await Task.sleep(for: .seconds(4))
             try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 观察维度 | 图中特征 |\n| --- | --- |\n| 屏幕长宽比 | 接近正方形，展开后可以并排显示两个应用窗口，方便同时浏览和记录。 |\n| 状态栏样式 | 左侧为时间与多个应用通知图标，右侧为信号、Wi-Fi 与电池图标。 |\n| 外观细节 | 圆角、窄边框。 |"}}"###, publish: publish)
-            try await stream.receive(#"data: {"event_type":"interaction.completed"}"#, publish: publish)
+            try await stream.receive(#"data: {"event_type":"interaction.completed","interaction":{"usage":{"total_input_tokens":34,"total_output_tokens":87}}}"#, publish: publish)
+            await ModelUsage.shared.finished(model, input: stream.usage.0, output: stream.usage.1)
             return try stream.result()
         }
         #endif
@@ -110,12 +119,17 @@ enum Gemini {
         request.httpBody = data
         let session = URLSession(configuration: .ephemeral, delegate: FixedEndpoint(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        await ModelUsage.shared.started(model)
         let (result,response) = try await session.bytes(for: request)
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200...299:
             for try await line in result.lines {
                 try await stream.receive(line, publish: publish)
-                if stream.complete { break }
+                if stream.complete {
+                    await ModelUsage.shared.finished(model, input: stream.usage.0, output: stream.usage.1)
+                    break
+                }
             }
             return try stream.result()
         case 401,403: throw Failure("Gemini 授权失败，请联系应用提供者。")
@@ -132,5 +146,39 @@ enum Gemini {
                         completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
         }
+    }
+}
+
+@MainActor
+final class ModelUsage: ObservableObject {
+    struct Totals: Codable {
+        var requests = 0
+        var input = 0
+        var output = 0
+        var reported = 0
+    }
+    static let shared = ModelUsage()
+    private static let key = "usageByModel.v1"
+    @Published private(set) var models: [String: Totals]
+    private init() {
+        let data = UserDefaults.standard.data(forKey: Self.key) ?? Data()
+        models = (try? JSONDecoder().decode([String: Totals].self, from: data)) ?? [:]
+    }
+    private func save() {
+        if let data = try? JSONEncoder().encode(models) {
+            UserDefaults.standard.set(data, forKey: Self.key)
+        }
+    }
+    func started(_ model: String) {
+        models[model, default: Totals()].requests += 1
+        save()
+    }
+    func finished(_ model: String, input: Int?, output: Int?) {
+        var totals = models[model] ?? Totals()
+        if let input { totals.input += input }
+        if let output { totals.output += output }
+        if input != nil && output != nil { totals.reported += 1 }
+        models[model] = totals
+        save()
     }
 }
