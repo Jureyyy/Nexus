@@ -73,11 +73,8 @@ struct ChatView: View {
                 .alignmentGuide(.answerLine) { $0[VerticalAlignment.center] }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                if history.pending == item.id {
-                    StreamingAnswer(text: history.partial)
-                } else {
-                    MarkdownAnswer(item.response)
-                }
+                StreamingAnswer(text: history.pending == item.id ? history.partial : item.response)
+                    .id(item.id)
                 if history.pending == nil, let failure = item.failure, item.answer != nil {
                     Text(failure).font(.caption).foregroundStyle(.secondary)
                 }
@@ -167,20 +164,42 @@ struct StreamingAnswer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if text.isEmpty {
-            TimelineView(.animation(minimumInterval: 0.12, paused: reduceMotion)) { clock in
-                let step = reduceMotion ? 0 : Int(clock.date.timeIntervalSinceReferenceDate * 4) % 3
-                HStack(spacing: 3) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle().frame(width: 6, height: 6)
-                            .scaleEffect(step == i ? 1 : 0.65)
-                            .opacity(step == i ? 1 : 0.32)
-                    }
-                }.frame(height: 24)
-            }.accessibilityElement(children: .ignore).accessibilityLabel("正在回答")
-        } else {
-            MarkdownAnswer(text)
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                AnswerDots(reduceMotion: reduceMotion)
+                    .transition(.opacity)
+            } else {
+                MarkdownAnswer(text)
+                    .transition(.opacity)
+            }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: text.isEmpty)
+    }
+}
+
+private struct AnswerDots: View {
+    let reduceMotion: Bool
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { clock in
+            let elapsed = clock.date.timeIntervalSince(start)
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { index in
+                    let phase = (elapsed - Double(index) * 0.22) * 2 * Double.pi / 1.65
+                    let intensity = reduceMotion ? 0.65 : (1 + cos(phase)) / 2
+                    Circle()
+                        .frame(width: 6, height: 6)
+                        .scaleEffect(CGFloat(0.72 + 0.28 * intensity))
+                        .opacity(0.34 + 0.60 * intensity)
+                }
+            }
+        }
+        .frame(width: 24, height: 24)
+        .alignmentGuide(.answerLine) { $0[VerticalAlignment.center] }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在回答")
+        .accessibilityIdentifier("answerDots")
     }
 }
 

@@ -63,13 +63,21 @@ final class NexusUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["NEXUS_API_FIXTURE"] = "1"
+        app.launchEnvironment["NEXUS_TEST_DOTS"] = "1"
         app.launchArguments = ["-mode","search","-draft","Gemini test"]
         app.launch()
         tap(app,"modelButton")
         screenshot("gemini-menu")
         tap(app,"select-Gemini Helium")
         tap(app,"发送")
-        XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
+        let dots = app.descendants(matching: .any)["answerDots"].firstMatch
+        XCTAssertTrue(dots.waitForExistence(timeout: 4))
+        let center = dots.frame.midY
+        screenshot("dots-first")
+        Thread.sleep(forTimeInterval: 0.45)
+        screenshot("dots-next")
+        XCTAssertEqual(dots.frame.midY, center, accuracy: 0.5)
+        XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["停止"].exists)
         XCTAssertFalse(app.staticTexts["let count = 42"].exists)
         screenshot("streaming-answer")
