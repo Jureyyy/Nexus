@@ -1,6 +1,18 @@
 import SwiftUI
 import PhotosUI
 
+private extension View {
+    @ViewBuilder func conversationAnchor(following: Bool) -> some View {
+        if #available(iOS 18, *) {
+            self.defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(following ? .bottom : nil, for: .sizeChanges)
+                .defaultScrollAnchor(.top, for: .alignment)
+        } else {
+            self
+        }
+    }
+}
+
 struct ChatView: View {
     @ObservedObject var history: SearchHistory
     @AppStorage("draft") private var draft = ""
@@ -127,7 +139,7 @@ struct ChatView: View {
 
     private func timeline(_ reader: ScrollViewProxy) -> some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
                 Color.clear.frame(height: 38)
                 if history.hasOlder {
                     Button("加载更早的消息") {
@@ -139,11 +151,13 @@ struct ChatView: View {
                         }
                     }.font(.footnote).foregroundStyle(.secondary).frame(height: 44)
                 }
-                ForEach(messages.reversed()) { item in
-                    turn(item).padding(.bottom, 10).id(item.id)
+                LazyVStack(spacing: 0) {
+                    ForEach(messages.reversed()) { item in
+                        turn(item).padding(.bottom, 10).id(item.id)
+                    }
                 }
+                // Keep the target mounted even if the final lazy row is far off screen.
                 Color.clear.frame(height: composerHeight + bottomInset + 8)
-                    .id("chatEnd")
                     .onGeometryChange(for: Bool.self) { proxy in
                         let height = proxy.bounds(of: .scrollView)?.height ?? 0
                         return proxy.frame(in: .scrollView).maxY <= height + 32
@@ -151,8 +165,10 @@ struct ChatView: View {
                         atEnd = near
                         if near { following = true }
                     }
+                    .id("chatEnd")
             }
         }
+        .conversationAnchor(following: following)
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .fadingTop()

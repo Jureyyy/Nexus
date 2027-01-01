@@ -295,7 +295,10 @@ final class NexusUITests: XCTestCase {
             app.launchArguments = ["-mode","search","-draft",question]
             app.launch()
             tap(app,"发送")
-            XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 4))
+            let latest = app.staticTexts[question]
+            XCTAssertTrue(latest.waitForExistence(timeout: 6))
+            if question == "Short" { screenshot("long-chat-tail") }
+            XCTAssertTrue(latest.isHittable)
             app.terminate()
         }
         let review = launch("review")
