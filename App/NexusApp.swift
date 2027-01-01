@@ -19,7 +19,7 @@ struct NexusRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     private var searching: Bool { mode == .search }
-    private var modelName: String { Gemini.configured ? "Gemini Helium" : model }
+    private var modelName: String { Gemini.configured ? "Gemini Helium" : "Nexus mini" }
 
     var body: some View {
         GeometryReader { proxy in

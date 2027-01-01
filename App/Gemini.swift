@@ -75,7 +75,7 @@ enum Gemini {
         if ProcessInfo.processInfo.environment["NEXUS_API_FIXTURE"] == "1" {
             try await Task.sleep(for: .milliseconds(450))
             try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"## Gemini fixture reply"}}"###, publish: publish)
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(4))
             try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 语言 | 框架 |\n| --- | --- |\n| Swift | SwiftUI |"}}"###, publish: publish)
             try await stream.receive(#"data: {"event_type":"interaction.completed"}"#, publish: publish)
             return try stream.result()
