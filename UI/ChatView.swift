@@ -111,10 +111,11 @@ struct ChatView: View {
                                     .frame(maxWidth: .infinity,alignment: .trailing)
                             }
                             if !item.question.isEmpty {
-                                Text(item.question).frame(maxWidth: .infinity, alignment: .trailing)
+                                Text(item.question)
+                                    .foregroundStyle(Palette.pink)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
                             }
                             reply(item)
-                            .padding(.trailing, 35)
                         }.padding(.leading,12).padding(.trailing,12).padding(.top,14)
                     }
                 }
