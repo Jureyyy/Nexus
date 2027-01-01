@@ -10,7 +10,7 @@ Config/Nexus.xcconfig 中的临时标识符为 com.islandstudio.nexus。未添�
 
 ## 从 Windows 构建
 
-首次在 Windows 使用 GitHub CLI 登录 GitHub.com，确保能写入工作流并运行 Actions。请在私有仓库所属账号确认免费额度及超额停止设置。每次执行前确认远程分支包含要构建的提交。推送不会自动产生构建费用。工作流仅接受主动触发。
+首次在 Windows 使用 GitHub CLI 登录 GitHub.com，确保能写入工作流并运行 Actions。公开仓库使用标准 macos-26 运行器，工作流仅接受主动触发，超时上限为 40 分钟。每次执行前确认远程分支包含要构建的提交。仓库、构建日志和产物均按公开内容处理，密钥及本地封装后的 IPA 不得提交。
 
 在项目根目录运行以下命令，将 OWNER 替换成仓库所有者。
 
