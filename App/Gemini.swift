@@ -125,6 +125,56 @@ enum Gemini {
         }
     }
 
+    static func search(_ question: String, jpeg: Data?, context: String, mode: WebMode,
+                       publish: @MainActor (String, SearchPresentation) -> Void) async throws -> GroundingStream {
+        guard mode != .off, let key else { throw Failure("此安装包未配置 Gemini 联网服务。") }
+        var request = URLRequest(url: WebRequest.endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 90)
+        request.httpMethod = "POST"
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.httpBody = try WebRequest.payload(question: question, context: context, jpeg: jpeg, mode: mode)
+        let session = URLSession(configuration: .ephemeral, delegate: FixedEndpoint(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(status) else {
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+                if body.count >= 16384 { break }
+            }
+            throw Failure(WebRequest.errorMessage(status: status, detail: String(decoding: body, as: UTF8.self)))
+        }
+
+        var stream = GroundingStream()
+        var nextUpdate = ContinuousClock.now
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard line.hasPrefix("data:") else { continue }
+            let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if data == "[DONE]" { break }
+            if data.isEmpty { continue }
+            guard let event = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any] else {
+                throw Failure("无法读取联网响应。")
+            }
+            if let error = event["error"] as? [String: Any] {
+                throw Failure(WebRequest.errorMessage(status: error["code"] as? Int ?? 0, detail: data))
+            }
+            let hadEvidence = stream.evidence
+            stream.consume(event)
+            if stream.evidence != hadEvidence || ContinuousClock.now >= nextUpdate {
+                await publish(stream.text, stream.presentation())
+                nextUpdate = .now.advanced(by: .milliseconds(75))
+            }
+        }
+        guard let reason = stream.finish else { throw Failure("联网响应未完整返回，请重试。") }
+        guard ["STOP","MAX_TOKENS"].contains(reason), !stream.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw Failure("Gemini 未返回可展示的联网回答。")
+        }
+        return stream
+    }
+
     private final class FixedEndpoint: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse,

@@ -3,6 +3,30 @@ import Foundation
 @main
 struct ConversationChecks {
     static func main() throws {
+        // Synthetic protocol inputs, never sent or presented as live search results.
+        var stream = GroundingStream()
+        let sample = "中文🌏"
+        stream.consume(["candidates": [["content": ["parts": [["text": sample]]]]]])
+        precondition(!stream.evidence && stream.text == sample)
+        let first: [String: Any] = ["groundingChunks": [["web": ["uri":"javascript:alert(0)"]]]]
+        stream.consume(["candidates": [["groundingMetadata": first]]])
+        precondition(!stream.evidence)
+        let metadata: [String: Any] = [
+            "webSearchQueries": ["test"],
+            "groundingChunks": [["web": ["uri":"https://example.invalid/source", "title":"Fixture"]]],
+            "groundingSupports": [["segment":["endIndex":sample.utf8.count, "text":sample], "groundingChunkIndices":[0,1,500]]],
+            "searchEntryPoint": ["renderedContent":"<div>fixture</div>"]
+        ]
+        stream.consume(["candidates": [["groundingMetadata":metadata, "finishReason":"STOP"]]])
+        let info = stream.presentation()
+        precondition(stream.evidence && stream.finish == "STOP" && info.sources.count == 1)
+        precondition(info.citations.first?.sources == [2] && info.citations.first?.end == sample.utf8.count)
+        precondition(info.suggestions.count == 1 && info.sources[0].title == "Fixture")
+        let payload = try WebRequest.payload(question:"test", context:"prior", jpeg:nil, mode:.automatic)
+        let body = try JSONSerialization.jsonObject(with: payload) as? [String:Any]
+        let tools = body?["tools"] as? [[String:Any]]
+        precondition(tools?.first?["googleSearch"] != nil)
+        precondition(WebRequest.errorMessage(status:429, detail:"perDay").contains("额度"))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -48,6 +72,18 @@ struct ConversationChecks {
         let restored = try reopened.page(count: 2)
         precondition(limited.utf8.count <= 24576 && restored.last?.answer == long.answer)
         precondition(reopened.sessionID == session)
+        var web = SearchEntry(id: UUID(), date: Date(), question: "测试联网", hasPhoto: false)
+        web.answer = "GROUNDING_FIXTURE_PRIVATE"
+        web.webMode = .active
+        web.grounded = true
+        try store.save(web)
+        let savedWeb = try reopened.page(count: 1)
+        precondition(savedWeb.first?.expiredWebResult == true)
+        let later = SearchEntry(id: UUID(), date: Date(), question: "GROUNDING_FIXTURE_PRIVATE", hasPhoto: false)
+        try store.save(later)
+        let history = try reopened.context(for: later)
+        precondition(!history.contains("GROUNDING_FIXTURE_PRIVATE"))
+        print("Grounding checks passed: tool, metadata, offsets, suggestions, quota, storage")
         print("Conversation checks passed: session, paging, retrieval, deletion, summary, isolation, large messages")
     }
 }

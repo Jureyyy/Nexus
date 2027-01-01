@@ -372,4 +372,20 @@ final class NexusUITests: XCTestCase {
         XCTAssertEqual(next.minX, right.minX, accuracy: 2)
         XCTAssertEqual(next.minY - right.maxY, 16, accuracy: 2)
     }
+
+    @MainActor
+    func testWebModes() {
+        let app = launch()
+        tap(app, "webMode")
+        screenshot("web-menu")
+        tap(app, "自动搜索")
+        XCTAssertTrue(app.buttons["webMode"].label.contains("自动搜索"))
+        tap(app, "webMode")
+        tap(app, "主动搜索")
+        XCTAssertTrue(app.buttons["modelButton"].label.contains("2.5 Flash-Lite"))
+        screenshot("web-active")
+        tap(app, "webMode")
+        tap(app, "关闭搜索")
+        XCTAssertTrue(app.buttons["webMode"].label.contains("关闭搜索"))
+    }
 }

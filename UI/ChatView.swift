@@ -60,6 +60,7 @@ struct ChatView: View {
                 TextField("Ask Nexus for help.", text: $draft, axis: .vertical)
                     .lineLimit(1...5).focused($editing).padding(.leading,18)
                     .accessibilityIdentifier("draft")
+                WebModeMenu(history: history)
                 PhotosPicker(selection: $selected, matching: .images) {
                     Glyph("Add").frame(width: 42,height: 42).background(.primary.opacity(0.11),in: Circle())
                 }.accessibilityLabel("选择照片").accessibilityIdentifier("addPhoto").disabled(loading)
@@ -88,9 +89,13 @@ struct ChatView: View {
                 .alignmentGuide(.answerLine) { $0[VerticalAlignment.center] }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                StreamingAnswer(text: history.pending == item.id ? history.partial : item.response)
-                    .id(item.id)
-                if history.pending != item.id, let failure = item.failure, item.answer != nil {
+                if (history.pending == item.id ? history.pendingMode != .off : item.usedWebTool) {
+                    WebAnswer(history: history, item: item)
+                } else {
+                    StreamingAnswer(text: history.pending == item.id ? history.partial : item.response)
+                        .id(item.id)
+                }
+                if !item.usedWebTool, history.pending != item.id, let failure = item.failure, item.answer != nil {
                     Text(failure).font(.caption).foregroundStyle(.secondary)
                 }
                 if history.pending != item.id && (item.example || item.answer != nil) {
@@ -102,10 +107,10 @@ struct ChatView: View {
                         } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
                         ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
                         Spacer(minLength: 0)
-                        Text(copied == item.id ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption)
+                        Text(copied == item.id ? "已复制" : item.example ? "本地示例" : item.usedWebTool ? "2.5 Flash-Lite" : "Gemini").font(.caption)
                     }.padding(.leading,-8).opacity(0.43)
                 }
-                if item.provider != nil && (item.failure != nil || item.answer == nil) && history.pending == nil && Gemini.configured {
+                if !item.usedWebTool && item.provider != nil && (item.failure != nil || item.answer == nil) && history.pending == nil && Gemini.configured {
                     Button("重试") { history.ask(item) }.buttonStyle(.bordered)
                 }
             }

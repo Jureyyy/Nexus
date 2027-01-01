@@ -9,6 +9,11 @@ struct SearchEntry: Codable, Identifiable, Sendable {
     var provider: String?
     var answer: String?
     var failure: String?
+    var webMode: WebMode?
+    var grounded: Bool?
+
+    var usedWebTool: Bool { webMode != nil && webMode != .off }
+    var expiredWebResult: Bool { grounded == true && answer == nil && failure == nil }
 
     var example: Bool {
         provider == nil && !hasPhoto && ["什么是Nexus AI？","什么是Nexus AI?","什么是Nexus AI"].contains(question)
@@ -17,6 +22,7 @@ struct SearchEntry: Codable, Identifiable, Sendable {
     var response: String {
         if let answer { return answer }
         if let failure { return failure }
+        if expiredWebResult { return "上次的联网结果仅在当前窗口展示，可重新搜索。" }
         if provider != nil { return "上次请求未完成，请重试。" }
         return example ? "Nexus AI是由岛屿工作室所设计的为Nexus UI打造的智能体。你可以使用此AI进行问答、图片编辑、识图以及转录等智能体验。" : "这条记录仅保存在本机。"
     }
@@ -112,7 +118,10 @@ final class ConversationStore {
     }
 
     /// Write the original and derived data atomically. Streaming checkpoints do not reindex.
-    func save(_ entry: SearchEntry, checkpoint: Bool = false) throws {
+    func save(_ original: SearchEntry, checkpoint: Bool = false) throws {
+        // Never persist, summarize, or index grounded output or its links.
+        var entry = original
+        if entry.grounded == true { entry.answer = nil }
         let raw = String(decoding: try JSONEncoder().encode(entry), as: UTF8.self)
         let id = entry.id.uuidString
         if checkpoint {

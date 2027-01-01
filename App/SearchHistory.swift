@@ -14,6 +14,11 @@ final class SearchHistory: ObservableObject {
     @Published var attachment: Data?
     @Published private(set) var pending: UUID?
     @Published private(set) var partial = ""
+    @Published var webMode: WebMode = WebMode(rawValue: UserDefaults.standard.string(forKey: "webMode") ?? "") ?? .off {
+        didSet { UserDefaults.standard.set(webMode.rawValue, forKey: "webMode") }
+    }
+    @Published private(set) var webResults: [UUID: SearchPresentation] = [:]
+    @Published private(set) var pendingMode: WebMode = .off
     private var request: Task<Void,Never>?
     private let folder: URL = {
         var name = "SearchHistory"
@@ -63,7 +68,14 @@ final class SearchHistory: ObservableObject {
         guard let store else { error = "无法打开本地回顾。"; return nil }
         guard pending == nil else { return nil }
         var item = SearchEntry(id: UUID(), date: .now, question: question, hasPhoto: attachment != nil)
-        if Gemini.configured { item.provider = Gemini.model }
+        if webMode != .off && !Gemini.configured {
+            error = "此安装包未配置联网服务，请关闭搜索。"
+            return nil
+        }
+        if Gemini.configured {
+            item.provider = webMode == .off ? Gemini.model : WebRequest.model
+            item.webMode = webMode
+        }
         do {
             try attachment?.write(to: photo(item), options: [.atomic, .completeFileProtection])
             try store.save(item)
@@ -80,15 +92,41 @@ final class SearchHistory: ObservableObject {
 
     func cancel() { request?.cancel() }
 
+    func ordinaryRetry(_ item: SearchEntry) {
+        guard pending == nil else { return }
+        webMode = .off
+        var retry = item
+        retry.provider = Gemini.model
+        retry.webMode = .off
+        retry.grounded = nil
+        retry.answer = nil
+        retry.failure = nil
+        ask(retry)
+    }
+
+    private func previousSearchText(before id: UUID) -> String {
+        guard let index = chat.firstIndex(where: { $0.id == id }) else { return "" }
+        var result = ""
+        for turn in chat.dropFirst(index + 1).prefix(6) where turn.grounded == true {
+            guard let answer = turn.answer, turn.failure == nil else { continue }
+            let value = "\n上一轮联网问答，仅用于继续核实和完善：\n" + turn.question + "\n" + answer
+            if result.isEmpty { result = ConversationMemory.edges(value, limit: 6000) }
+            else if result.utf8.count + value.utf8.count <= 6000 { result = value + result }
+        }
+        return result
+    }
+
     func ask(_ item: SearchEntry) {
         guard pending == nil, item.provider != nil, Gemini.configured else { return }
         let isChat = chat.contains { $0.id == item.id }
         guard isChat || legacy.contains(where: { $0.id == item.id }) else { return }
         pending = item.id
+        pendingMode = item.webMode ?? .off
+        webResults[item.id] = nil
         lastCheckpoint = .now
         let attachmentURL = photo(item)
         request = Task {
-            defer { pending = nil; request = nil; partial = "" }
+            defer { pending = nil; pendingMode = .off; request = nil; partial = "" }
             var updated = item
             do {
                 let jpeg = item.hasPhoto ? try Data(contentsOf: attachmentURL) : nil
@@ -99,19 +137,45 @@ final class SearchHistory: ObservableObject {
                     }.value
                 }
                 try Task.checkCancellation()
-                let text = try await Gemini.ask(item.question, jpeg: jpeg, context: context) { piece in
-                    guard !Task.isCancelled else { return }
-                    let first = self.partial.isEmpty
-                    self.partial = piece
-                    if first || self.lastCheckpoint.duration(to: .now) >= .seconds(1) {
-                        self.checkpoint()
+                if item.usedWebTool {
+                    let temporary = previousSearchText(before: item.id)
+                    let available = 24576 - temporary.utf8.count
+                    let background = ConversationMemory.edges(context, limit: available) + temporary
+                    let stream = try await Gemini.search(item.question, jpeg: jpeg, context: background,
+                                                         mode: pendingMode) { text, info in
+                        guard !Task.isCancelled, self.pending == item.id else { return }
+                        self.webResults[item.id] = info
+                        self.partial = text
                     }
+                    try Task.checkCancellation()
+                    webResults[item.id] = stream.presentation()
+                    updated.grounded = stream.evidence
+                    if item.webMode == .active && !stream.evidence {
+                        updated.failure = "模型未返回 Google 搜索凭据，无法确认已联网。"
+                        updated.answer = nil
+                    } else {
+                        updated.answer = stream.text
+                        updated.failure = stream.finish == "MAX_TOKENS" ? "已达到本次回答长度上限。" : nil
+                    }
+                } else {
+                    let text = try await Gemini.ask(item.question, jpeg: jpeg, context: context) { piece in
+                        guard !Task.isCancelled else { return }
+                        let first = self.partial.isEmpty
+                        self.partial = piece
+                        if first || self.lastCheckpoint.duration(to: .now) >= .seconds(1) {
+                            self.checkpoint()
+                        }
+                    }
+                    try Task.checkCancellation()
+                    updated.answer = text
+                    updated.failure = nil
                 }
-                try Task.checkCancellation()
-                updated.answer = text
-                updated.failure = nil
             } catch {
-                if !partial.isEmpty { updated.answer = partial }
+                if item.usedWebTool {
+                    webResults[item.id] = nil
+                    updated.answer = nil
+                    updated.grounded = nil
+                } else if !partial.isEmpty { updated.answer = partial }
                 if Task.isCancelled { updated.failure = "已停止生成。" }
                 else if let failure = error as? Gemini.Failure { updated.failure = failure.message }
                 else if let network = error as? URLError, network.code == .timedOut { updated.failure = "请求超时，请重试。" }
@@ -131,7 +195,7 @@ final class SearchHistory: ObservableObject {
     }
 
     func checkpoint() {
-        guard let pending, !partial.isEmpty, var item = chat.first(where: { $0.id == pending }) else { return }
+        guard pendingMode == .off, let pending, !partial.isEmpty, var item = chat.first(where: { $0.id == pending }) else { return }
         lastCheckpoint = .now
         item.answer = partial
         item.failure = "上次生成中断，可重试。"
@@ -146,6 +210,7 @@ final class SearchHistory: ObservableObject {
 
     func remove(_ entry: SearchEntry) {
         if pending == entry.id { cancel() }
+        webResults[entry.id] = nil
         do {
             if let i = chat.firstIndex(where: { $0.id == entry.id }) {
                 try store?.delete(entry.id)
