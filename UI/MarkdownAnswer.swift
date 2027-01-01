@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension VerticalAlignment {
+    private enum AnswerLine: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            // The waiting indicator and the logo both occupy a 24 pt box.
+            min(12, context.height / 2)
+        }
+    }
+    static let answerLine = VerticalAlignment(AnswerLine.self)
+}
+
 /// Local-only rendering: keep the original source for copy, sharing and history.
 /// Foundation resolves inline emphasis, links and code. SwiftUI lays out blocks.
 struct MarkdownAnswer: View {
@@ -11,6 +21,13 @@ struct MarkdownAnswer: View {
         case code(String, String)
         case table([[String]])
         case rule
+
+        var startsWithText: Bool {
+            switch self {
+            case .heading, .text, .item, .quote: return true
+            case .code, .table, .rule: return false
+            }
+        }
     }
 
     private let blocks: [Block]
@@ -22,7 +39,16 @@ struct MarkdownAnswer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks.indices, id: \.self) { index in
-                render(blocks[index])
+                if index == 0 && blocks[index].startsWithText {
+                    render(blocks[index])
+                        .alignmentGuide(.answerLine) { size in
+                            // Subtract the baseline span to isolate one line, even as text streams in.
+                            let span = size[.lastTextBaseline] - size[.firstTextBaseline]
+                            return (size.height - span) / 2
+                        }
+                } else {
+                    render(blocks[index])
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

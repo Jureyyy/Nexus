@@ -68,8 +68,10 @@ struct ChatView: View {
     }
 
     private func reply(_ item: SearchEntry) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image("Answer").accessibilityHidden(true)
+        HStack(alignment: .answerLine, spacing: 8) {
+            Image("Answer")
+                .alignmentGuide(.answerLine) { $0[VerticalAlignment.center] }
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 if history.pending == item.id {
                     StreamingAnswer(text: history.partial)
