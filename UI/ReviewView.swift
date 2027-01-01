@@ -7,15 +7,14 @@ struct ReviewView: View {
     @State private var selected: Clip?
     @State private var renaming: Clip?
     @State private var entry: SearchEntry?
-    @GestureState private var dragging: CGFloat?
+    @GestureState private var dragging: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     private var recording: Bool { mode == .record }
     private var highlighted: Mode {
         guard let dragging else { return mode }
-        return dragging >= 37.5 ? .record : .review
+        return dragging.x >= 37.5 ? .record : .review
     }
-    private let columns = [GridItem(.flexible(),spacing: 16), GridItem(.flexible())]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +25,7 @@ struct ReviewView: View {
                 }.padding(.top, 38)
             }
             .scrollIndicators(.hidden)
-            .contentMargins(.bottom, 90, for: .scrollContent)
+            .contentMargins(.bottom, 104, for: .scrollContent)
             .mask {
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black.opacity(0.14), .black.opacity(0.55),
@@ -39,7 +38,7 @@ struct ReviewView: View {
             .padding(.top, -38)
         }
         .frame(maxWidth: .infinity,maxHeight: .infinity)
-        .overlay(alignment: .bottom) { bar }
+        .overlay(alignment: .bottom) { bar.padding(.bottom, 20) }
         .sheet(item: $selected, onDismiss: { audio.stopPlayback() }) { clip in
             RecordingDetails(audio: audio, id: clip.id)
         }
@@ -70,22 +69,28 @@ struct ReviewView: View {
 
     private var bar: some View {
         ZStack(alignment: .trailing) {
-            HStack(spacing: 0) {
-                tab(.review, "回顾", "ReviewBlack")
-                tab(.record, "记录", "FeatherBlack")
-            }
-            .frame(width: 150,height: 53)
-            .background(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                Color.clear.frame(width: 160,height: 63)
+                    .navigationGlass()
+                    .allowsHitTesting(false)
                 GlassSelection(dragging: dragging != nil, reduceMotion: reduceMotion)
-                    .offset(x: dragging ?? (recording ? 75 : 0))
-                    .animation(reduceMotion || dragging != nil ? nil : .smooth(duration: 0.28),value: dragging)
+                    .offset(x: 5 + (dragging?.x ?? (recording ? 75 : 0)), y: dragging?.y ?? 0)
+                    .animation(reduceMotion || dragging != nil ? nil : .spring(duration: 0.32, bounce: 0.2),value: dragging)
+                HStack(spacing: 0) {
+                    tab(.review, "回顾", "ReviewBlack")
+                    tab(.record, "记录", "FeatherBlack")
+                }.padding(.horizontal, 5)
             }
-            .padding(5)
-            .navigationGlass()
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .updating($dragging) { value, offset, _ in
-                    offset = min(75,max(0,value.location.x - 42.5))
+                    let x = value.location.x - 42.5
+                    let edge = min(75, max(0, x))
+                    let extra = x - edge
+                    let dy = value.translation.height
+                    // The shell stays fixed. Resistance only starts past the tab centers.
+                    offset = CGPoint(x: edge + extra * 25 / (25 + abs(extra)),
+                                     y: reduceMotion ? 0 : dy * 14 / (22 + abs(dy)))
                 }.onEnded { value in
                     guard abs(value.translation.height) < 44 || abs(value.translation.width) > abs(value.translation.height) else { return }
                     mode = value.location.x >= 80 ? .record : .review
@@ -121,7 +126,7 @@ struct ReviewView: View {
     }
 
     private var questions: some View {
-        LazyVGrid(columns: columns, spacing: 16) {
+        WaterfallLayout {
             ForEach(history.entries) { item in
                 Button { entry = item } label: {
                     VStack(alignment: .leading,spacing: 10) {
@@ -146,7 +151,7 @@ struct ReviewView: View {
 
     private var recordings: some View {
         VStack(alignment: .leading,spacing: 16) {
-            LazyVGrid(columns: columns,spacing: 16) {
+            WaterfallLayout {
                 if audio.items.isEmpty {
                     card("留下想法","为那些一闪而过的瞬间留下痕迹。你可以通过底部录音按钮记录会议、课堂和秘密事情。Nexus AI会为你生成总结，且不会将任何信息传至云端处理，意味着你可以离线使用。",.now)
                 }
@@ -185,13 +190,13 @@ struct ReviewView: View {
             Text(title).font(.system(size: 24,weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
             Text(preview).font(.system(size: 15)).minimumScaleFactor(saved ? 1 : 0.88)
                 .lineLimit(saved ? 7 : nil).truncationMode(.tail).foregroundStyle(.secondary).padding(.top,15)
-                .frame(maxWidth: .infinity, maxHeight: .infinity,alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: saved ? nil : .infinity,alignment: .topLeading)
             Text(date,style: .time).font(.system(size: 14,weight: .medium)).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.75).padding(.trailing,saved ? 36 : 0)
                 .frame(maxWidth: .infinity,alignment: saved ? .leading : .center)
                 .padding(.vertical,saved ? 6 : 0).padding(.top,8)
         }.padding(.horizontal,17).padding(.top,18).padding(.bottom,12)
-            .frame(maxWidth: .infinity).frame(height: 254)
+            .frame(maxWidth: .infinity).frame(minHeight: saved ? 146 : 254, maxHeight: 254)
             .background {
                 RoundedRectangle(cornerRadius: 30,style: .continuous)
                     .fill(Color.white.opacity(scheme == .light ? 0.58 : 0.085))
@@ -306,7 +311,7 @@ private struct SearchDetails: View {
                     if history.pending == item.id { ProgressView("正在回答") }
                     else {
                         let current = history.entries.first(where: { $0.id == item.id }) ?? item
-                        Text(current.response).textSelection(.enabled).foregroundStyle(.secondary)
+                        MarkdownAnswer(current.response)
                         if current.provider != nil && current.answer == nil && Gemini.configured {
                             Button("重试") { history.ask(current) }.disabled(history.pending != nil)
                         }

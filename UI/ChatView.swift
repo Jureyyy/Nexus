@@ -40,7 +40,7 @@ struct ChatView: View {
                                         Button("停止") { history.cancel() }
                                     }
                                 } else {
-                                    Text(item.response).textSelection(.enabled)
+                                    MarkdownAnswer(item.response)
                                 }
                                 if item.example || item.answer != nil {
                                     HStack(spacing: 0) {

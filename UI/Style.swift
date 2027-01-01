@@ -3,19 +3,47 @@ import SwiftUI
 struct GlassSelection: View {
     let dragging: Bool
     let reduceMotion: Bool
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Group {
-            if #available(iOS 26, *) {
-                Capsule().fill(.primary.opacity(dragging ? 0.035 : 0.075))
-                    .glassEffect(.regular.interactive(), in: Capsule())
-            } else {
-                Capsule().fill(.primary.opacity(0.08))
-            }
+        Capsule()
+            .fill(.white.opacity(scheme == .dark ? 0.16 : dragging ? 0.80 : 0.64))
+            .frame(width: 75,height: 53)
+            .scaleEffect(x: dragging && !reduceMotion ? 1.2 : 1,
+                         y: dragging && !reduceMotion ? 1.28 : 1)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: dragging)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Cards keep their actual heights. The next item always starts at the shorter column.
+struct WaterfallLayout: Layout {
+    var spacing: CGFloat = 16
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let column = max(0, (width - spacing) / 2)
+        var heights: [CGFloat] = [0, 0]
+        return subviews.map { view in
+            let side = heights[0] <= heights[1] ? 0 : 1
+            let size = view.sizeThatFits(ProposedViewSize(width: column, height: nil))
+            let frame = CGRect(x: CGFloat(side) * (column + spacing),
+                               y: heights[side], width: column, height: size.height)
+            heights[side] = frame.maxY + spacing
+            return frame
         }
-        .frame(width: 75,height: 53)
-        .scaleEffect(dragging && !reduceMotion ? 1.055 : 1)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: dragging)
-        .allowsHitTesting(false)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 362
+        let rects = frames(width: width, subviews: subviews)
+        return CGSize(width: width, height: rects.map { $0.maxY }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rects = frames(width: bounds.width, subviews: subviews)
+        for (view, rect) in zip(subviews, rects) {
+            view.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(rect.size))
+        }
     }
 }
 

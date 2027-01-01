@@ -50,7 +50,7 @@ struct NexusRoot: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, max(8, 69 - proxy.safeAreaInsets.top))
-            .padding(.bottom, proxy.safeAreaInsets.bottom > 50 ? 10 : 20 - proxy.safeAreaInsets.bottom)
+            .padding(.bottom, searching ? (proxy.safeAreaInsets.bottom > 50 ? 10 : 20 - proxy.safeAreaInsets.bottom) : -proxy.safeAreaInsets.bottom)
             .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: popup)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: mode)
         }

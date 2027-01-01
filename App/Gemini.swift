@@ -44,7 +44,9 @@ enum Gemini {
     }
 
     static func ask(_ question: String, jpeg: Data?) async throws -> String {
-        var input: [[String:String]] = [["type":"text","text": question.isEmpty ? "请用中文说明这张照片中的内容。" : question]]
+        let prompt = question.isEmpty ? "请用中文说明这张照片中的内容。" : question
+        let format = "请用 Markdown 组织回答，按需使用标题、列表、表格和带语言的代码块。不要把整篇回答包在代码围栏中。若用户明确指定其他格式，遵循用户指定的格式。"
+        var input: [[String:String]] = [["type":"text","text": format + "\n\n" + prompt]]
         if let jpeg {
             input.append(["type":"image","mime_type":"image/jpeg","data":jpeg.base64EncodedString()])
         }
@@ -52,7 +54,7 @@ enum Gemini {
         let data = try JSONSerialization.data(withJSONObject: body)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["NEXUS_API_FIXTURE"] == "1" {
-            return try answer(Data(#"{"steps":[{"type":"thought"},{"type":"model_output","content":[{"type":"text","text":"Gemini fixture reply"}]}]}"#.utf8))
+            return try answer(Data(###"{"steps":[{"type":"thought"},{"type":"model_output","content":[{"type":"text","text":"## Gemini fixture reply\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 语言 | 框架 |\n| --- | --- |\n| Swift | SwiftUI |"}]}]}"###.utf8))
         }
         #endif
         guard let key else { throw Failure("此安装包未配置 Gemini。") }

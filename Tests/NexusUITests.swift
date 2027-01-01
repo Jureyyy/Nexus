@@ -43,6 +43,10 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5),app.debugDescription)
         right.press(forDuration: 0.2, thenDragTo: left)
         XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 5))
+        let center = left.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.12, thenDragTo: center.withOffset(CGVector(dx: 130, dy: -28)))
+        XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5))
+        left.tap()
         right.tap()
         XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5))
         left.tap()
@@ -61,11 +65,14 @@ final class NexusUITests: XCTestCase {
         app.launch()
         tap(app,"发送")
         XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["let count = 42"].exists)
+        screenshot("markdown-answer")
         app.terminate()
         app.launchArguments = ["-mode","review"]
         app.launch()
         tap(app,"questionCard")
         XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
+        screenshot("markdown-review")
     }
 
     @MainActor
@@ -185,5 +192,30 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(scroll.waitForExistence(timeout: 4))
         scroll.swipeUp()
         screenshot("review-fade")
+    }
+
+    @MainActor
+    func testWaterfall() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for question in ["Short", "Coffee", "A longer question about typography, spacing and the layout of a mobile interface"] {
+            app.launchArguments = ["-mode","search","-draft",question]
+            app.launch()
+            tap(app,"发送")
+            XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 4))
+            app.terminate()
+        }
+        let review = launch("review")
+        let cards = review.buttons.matching(identifier:"questionCard")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
+        screenshot("waterfall-review")
+        let first = cards.allElementsBoundByIndex.map { $0.frame }.filter { !$0.isEmpty }.sorted {
+            $0.minY == $1.minY ? $0.minX < $1.minX : $0.minY < $1.minY
+        }.prefix(3)
+        XCTAssertEqual(first.count,3)
+        XCTAssertEqual(first[0].minY,first[1].minY,accuracy: 2)
+        XCTAssertGreaterThan(first[0].height,first[1].height)
+        XCTAssertEqual(first[2].minX,first[1].minX,accuracy: 2)
+        XCTAssertEqual(first[2].minY-first[1].maxY,16,accuracy: 2)
     }
 }
