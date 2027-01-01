@@ -29,8 +29,10 @@ final class NexusUITests: XCTestCase {
     func testEmptyAndNavigation() {
         let app = launch()
         tap(app,"modelButton")
-        tap(app,"select-Nexus")
-        XCTAssertEqual(app.buttons["modelButton"].label, "模型 Nexus")
+        XCTAssertTrue(app.buttons["addModel"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["addModel"].isEnabled)
+        tap(app,"select-Nexus mini")
+        XCTAssertEqual(app.buttons["modelButton"].label, "模型 Nexus mini")
         tap(app,"切换模式")
         XCTAssertTrue(app.buttons["showAI"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["切换模式"].exists)
@@ -63,9 +65,15 @@ final class NexusUITests: XCTestCase {
         app.launchEnvironment["NEXUS_API_FIXTURE"] = "1"
         app.launchArguments = ["-mode","search","-draft","Gemini test"]
         app.launch()
+        tap(app,"modelButton")
+        screenshot("gemini-menu")
+        tap(app,"select-Gemini Helium")
         tap(app,"发送")
         XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["let count = 42"].exists)
+        XCTAssertTrue(app.buttons["停止"].exists)
+        XCTAssertFalse(app.staticTexts["let count = 42"].exists)
+        screenshot("streaming-answer")
+        XCTAssertTrue(app.staticTexts["let count = 42"].waitForExistence(timeout: 6))
         screenshot("markdown-answer")
         app.terminate()
         app.launchArguments = ["-mode","review"]

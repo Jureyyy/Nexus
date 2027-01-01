@@ -80,3 +80,19 @@ extension View {
         }
     }
 }
+
+extension View {
+    func fadingTop() -> some View {
+        self
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.14), .black.opacity(0.55),
+                                            .black.opacity(0.9), .black],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 38)
+                    Color.black
+                }
+            }
+            .padding(.top, -38)
+    }
+}

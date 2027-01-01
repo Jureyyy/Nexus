@@ -23,42 +23,66 @@ enum Gemini {
         init(_ text: String) { message = text }
     }
 
-    private struct Response: Decodable {
-        struct Step: Decodable {
-            struct Part: Decodable { let type: String; let text: String? }
-            let type: String
-            let content: [Part]?
+    private struct Stream {
+        var text = ""
+        var complete = false
+        private var lastUpdate = ContinuousClock.now
+
+        mutating func receive(_ line: String, publish: @MainActor (String) -> Void) async throws {
+            try Task.checkCancellation()
+            guard line.hasPrefix("data:") else { return }
+            let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if data.isEmpty || data == "[DONE]" { return }
+            guard let event = try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String:Any] else {
+                throw Failure("无法读取 Gemini 的回复。")
+            }
+            switch event["event_type"] as? String {
+            case "step.delta":
+                guard let delta = event["delta"] as? [String:Any], delta["type"] as? String == "text",
+                      let piece = delta["text"] as? String, !piece.isEmpty else { return }
+                let first = text.isEmpty
+                text += piece
+                if first || lastUpdate.duration(to: .now) >= .milliseconds(45) {
+                    lastUpdate = .now
+                    await publish(text)
+                }
+            case "interaction.completed": complete = true
+            case "interaction.failed", "error": throw Failure("Gemini 生成中断，请重试。")
+            default: break
+            }
         }
-        let steps: [Step]?
+
+        func result() throws -> String {
+            guard complete else { throw Failure("回答传输中断，请重试。") }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw Failure("Gemini 未返回文字，请调整问题后再试。")
+            }
+            return text
+        }
     }
 
-    private static func answer(_ data: Data) throws -> String {
-        guard let result = try? JSONDecoder().decode(Response.self,from: data) else {
-            throw Failure("无法解析 Gemini 的回复。")
-        }
-        let text = (result.steps ?? []).filter { $0.type == "model_output" }
-            .flatMap { $0.content ?? [] }.filter { $0.type == "text" }
-            .compactMap { $0.text }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw Failure("Gemini 未返回文字，请调整问题后再试。") }
-        return text
-    }
-
-    static func ask(_ question: String, jpeg: Data?) async throws -> String {
+    static func ask(_ question: String, jpeg: Data?, publish: @MainActor (String) -> Void) async throws -> String {
+        var stream = Stream()
         let prompt = question.isEmpty ? "请用中文说明这张照片中的内容。" : question
         let format = "请用 Markdown 组织回答，按需使用标题、列表、表格和带语言的代码块。不要把整篇回答包在代码围栏中。若用户明确指定其他格式，遵循用户指定的格式。"
         var input: [[String:String]] = [["type":"text","text": format + "\n\n" + prompt]]
         if let jpeg {
             input.append(["type":"image","mime_type":"image/jpeg","data":jpeg.base64EncodedString()])
         }
-        let body: [String:Any] = ["model":model,"input":input,"store":false]
+        let body: [String:Any] = ["model":model,"input":input,"store":false,"stream":true]
         let data = try JSONSerialization.data(withJSONObject: body)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["NEXUS_API_FIXTURE"] == "1" {
-            return try answer(Data(###"{"steps":[{"type":"thought"},{"type":"model_output","content":[{"type":"text","text":"## Gemini fixture reply\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 语言 | 框架 |\n| --- | --- |\n| Swift | SwiftUI |"}]}]}"###.utf8))
+            try await Task.sleep(for: .milliseconds(450))
+            try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"## Gemini fixture reply"}}"###, publish: publish)
+            try await Task.sleep(for: .seconds(2))
+            try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 语言 | 框架 |\n| --- | --- |\n| Swift | SwiftUI |"}}"###, publish: publish)
+            try await stream.receive(#"data: {"event_type":"interaction.completed"}"#, publish: publish)
+            return try stream.result()
         }
         #endif
         guard let key else { throw Failure("此安装包未配置 Gemini。") }
-        let endpoint = URL(string:"https://generativelanguage.googleapis.com/v1beta/interactions")!
+        let endpoint = URL(string:"https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse")!
         var request = URLRequest(url: endpoint,cachePolicy: .reloadIgnoringLocalCacheData,timeoutInterval: 75)
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
@@ -66,10 +90,15 @@ enum Gemini {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = data
         let session = URLSession(configuration: .ephemeral, delegate: FixedEndpoint(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        let (result,response) = try await session.data(for: request)
+        defer { session.invalidateAndCancel() }
+        let (result,response) = try await session.bytes(for: request)
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-        case 200...299: return try answer(result)
+        case 200...299:
+            for try await line in result.lines {
+                try await stream.receive(line, publish: publish)
+                if stream.complete { break }
+            }
+            return try stream.result()
         case 401,403: throw Failure("Gemini 授权失败，请联系应用提供者。")
         case 429: throw Failure("Gemini 请求过于频繁或可用额度已用完，请稍后再试。")
         case 400,413: throw Failure("Gemini 未接受这次请求，请调整问题或照片。")

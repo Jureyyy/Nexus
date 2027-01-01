@@ -19,48 +19,12 @@ struct ChatView: View {
         return history.entries.first
     }
 
-    var body: some View {
+    var bottomInset: CGFloat
+    @State private var detail: SearchEntry?
+    @State private var composerHeight: CGFloat = 63
+
+    private var composer: some View {
         VStack(spacing: 10) {
-            ScrollView {
-                if let item = latest {
-                    VStack(alignment: .leading, spacing: 22) {
-                        if item.hasPhoto {
-                            LocalPhoto(url: history.photo(item)).scaledToFit().frame(maxHeight: 210)
-                                .clipShape(.rect(cornerRadius: 20)).frame(maxWidth: .infinity,alignment: .trailing)
-                        }
-                        if !item.question.isEmpty {
-                            Text(item.question).frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                        HStack(alignment: .top, spacing: 8) {
-                            Image("Answer").accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 8) {
-                                if history.pending == item.id {
-                                    HStack {
-                                        ProgressView("Gemini 正在回答")
-                                        Button("停止") { history.cancel() }
-                                    }
-                                } else {
-                                    MarkdownAnswer(item.response)
-                                }
-                                if item.example || item.answer != nil {
-                                    HStack(spacing: 0) {
-                                        Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
-                                        Button {
-                                            UIPasteboard.general.string = item.response
-                                            copied = true
-                                        } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
-                                        ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
-                                    }.padding(.leading,-8).opacity(0.55)
-                                    Text(copied ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption).foregroundStyle(.secondary)
-                                } else if item.provider != nil && history.pending == nil && Gemini.configured {
-                                    Button("重试") { history.ask(item) }.buttonStyle(.bordered)
-                                }
-                            }
-                        }
-                    }.padding(.leading,12).padding(.trailing,22).padding(.top,10)
-                }
-            }.scrollDismissesKeyboard(.interactively)
-                .contentShape(Rectangle()).onTapGesture { editing = false }
             if loading { ProgressView("正在读取照片") }
             if let data = history.attachment, let image = UIImage(data: data) {
                 HStack {
@@ -72,7 +36,7 @@ struct ChatView: View {
                     }.accessibilityLabel("移除照片")
                 }.padding(.horizontal,10)
             }
-            if Gemini.configured && history.attachment == nil {
+            if Gemini.configured && history.attachment == nil && latest == nil {
                 Text("发送后由 Google Gemini 处理本次问题").font(.caption2).foregroundStyle(.secondary)
             }
             HStack(spacing: 5) {
@@ -82,7 +46,11 @@ struct ChatView: View {
                 PhotosPicker(selection: $selected, matching: .images) {
                     Glyph("Add").frame(width: 42,height: 42).background(.primary.opacity(0.11),in: Circle())
                 }.accessibilityLabel("选择照片").accessibilityIdentifier("addPhoto").disabled(loading)
-                if !trimmed.isEmpty || history.attachment != nil {
+                if history.pending != nil {
+                    Button { history.cancel() } label: {
+                        Image(systemName: "stop.fill").frame(width: 42,height: 42).background(.primary.opacity(0.11),in: Circle())
+                    }.accessibilityLabel("停止")
+                } else if !trimmed.isEmpty || history.attachment != nil {
                     Button {
                         guard history.submit(trimmed) != nil else { return }
                         copied = false
@@ -92,9 +60,78 @@ struct ChatView: View {
                         Image("Send").rotationEffect(.degrees(180)).frame(width: 42,height: 42).background(Palette.pink,in: Circle())
                     }.accessibilityLabel("发送").disabled(loading || history.pending != nil)
                 }
-            }.padding(10).panel(32)
+            }.padding(10).frame(minHeight: 63).panel(32)
+        }
+    }
+
+    private func reply(_ item: SearchEntry) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image("Answer").accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                if history.pending == item.id {
+                    StreamingAnswer(text: history.partial)
+                } else {
+                    MarkdownAnswer(item.response)
+                }
+                if history.pending == nil, let failure = item.failure, item.answer != nil {
+                    Text(failure).font(.caption).foregroundStyle(.secondary)
+                }
+                if history.pending == nil && (item.example || item.answer != nil) {
+                    HStack(spacing: 0) {
+                        Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
+                        Button {
+                            UIPasteboard.general.string = item.response
+                            copied = true
+                        } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
+                        ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
+                        Spacer(minLength: 0)
+                        Text(copied ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption)
+                    }.padding(.leading,-8).opacity(0.43)
+                }
+                if item.provider != nil && (item.failure != nil || item.answer == nil) && history.pending == nil && Gemini.configured {
+                    Button("重试") { history.ask(item) }.buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 38).id("start")
+                    if let item = latest {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if item.hasPhoto {
+                                Button { detail = item } label: {
+                                    LocalPhoto(url: history.photo(item)).scaledToFill()
+                                        .frame(width: 105.5, height: 140.67)
+                                        .clipShape(.rect(cornerRadius: 15))
+                                }.accessibilityLabel("查看图文详情")
+                                    .frame(maxWidth: .infinity,alignment: .trailing)
+                            }
+                            if !item.question.isEmpty {
+                                Text(item.question).frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                            reply(item)
+                            .padding(.trailing, 35)
+                        }.padding(.leading,12).padding(.trailing,12).padding(.top,14)
+                    }
+                }
+                .padding(.bottom, composerHeight + bottomInset + 18)
+            }.scrollDismissesKeyboard(.interactively)
+                .scrollIndicators(.hidden)
+                .fadingTop()
+                .onChange(of: history.entries.first?.id) { _, _ in reader.scrollTo("start", anchor: .top) }
+                .contentShape(Rectangle()).onTapGesture { editing = false }
+                .overlay(alignment: .bottom) {
+                    composer
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                        .padding(.bottom, bottomInset)
+                }
         }
         .font(.system(size: 16,design: .rounded))
+        .sheet(item: $detail) { SearchDetails(history: history, item: $0) }
         .task(id: selected) {
             guard let selected else { return }
             loading = true
@@ -113,5 +150,27 @@ struct ChatView: View {
             if ProcessInfo.processInfo.environment["NEXUS_POPUP"] == "typing" { editing = true }
         }
         #endif
+    }
+}
+
+struct StreamingAnswer: View {
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if text.isEmpty {
+            TimelineView(.animation(minimumInterval: 0.12, paused: reduceMotion)) { clock in
+                let step = reduceMotion ? 0 : Int(clock.date.timeIntervalSinceReferenceDate * 4) % 3
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle().frame(width: 6, height: 6)
+                            .scaleEffect(step == i ? 1 : 0.65)
+                            .opacity(step == i ? 1 : 0.32)
+                    }
+                }.frame(height: 24)
+            }.accessibilityElement(children: .ignore).accessibilityLabel("正在回答")
+        } else {
+            MarkdownAnswer(text)
+        }
     }
 }

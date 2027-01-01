@@ -28,6 +28,7 @@ final class SearchHistory: ObservableObject {
     @Published var error: String?
     @Published var attachment: Data?
     @Published private(set) var pending: UUID?
+    @Published private(set) var partial = ""
     private var request: Task<Void,Never>?
     private let folder = URL.applicationSupportDirectory.appending(path: "SearchHistory", directoryHint: .isDirectory)
     private var index: URL { folder.appending(path: "index.json") }
@@ -76,15 +77,16 @@ final class SearchHistory: ObservableObject {
         pending = item.id
         let attachmentURL = photo(item)
         request = Task {
-            defer { pending = nil; request = nil }
+            defer { pending = nil; request = nil; partial = "" }
             var updated = item
             do {
                 let jpeg = item.hasPhoto ? try Data(contentsOf: attachmentURL) : nil
-                let text = try await Gemini.ask(item.question, jpeg: jpeg)
+                let text = try await Gemini.ask(item.question, jpeg: jpeg) { self.partial = $0 }
                 try Task.checkCancellation()
                 updated.answer = text
                 updated.failure = nil
             } catch {
+                updated.answer = partial.isEmpty ? nil : partial
                 if Task.isCancelled { updated.failure = "已停止生成。" }
                 else if let failure = error as? Gemini.Failure { updated.failure = failure.message }
                 else if let network = error as? URLError, network.code == .timedOut { updated.failure = "请求超时，请重试。" }

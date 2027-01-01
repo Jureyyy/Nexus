@@ -58,7 +58,7 @@ manifest = root / "manifest.json"
 if manifest.exists():
     for test in json.loads(manifest.read_text()):
         for item in test.get("attachments", []):
-            for label in ("paused-review", "paused-record", "restored-record", "review-fade", "markdown-answer", "markdown-review", "waterfall-review"):
+            for label in ("paused-review", "paused-record", "restored-record", "review-fade", "gemini-menu", "streaming-answer", "markdown-answer", "markdown-review", "waterfall-review"):
                 if label in item.get("suggestedHumanReadableName", ""):
                     src = root / item["exportedFileName"]
                     shutil.copyfile(src, "out/screens/" + label + src.suffix)

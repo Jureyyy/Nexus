@@ -26,16 +26,7 @@ struct ReviewView: View {
             }
             .scrollIndicators(.hidden)
             .contentMargins(.bottom, 104, for: .scrollContent)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black.opacity(0.14), .black.opacity(0.55),
-                                            .black.opacity(0.9), .black],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: 38)
-                    Color.black
-                }
-            }
-            .padding(.top, -38)
+            .fadingTop()
         }
         .frame(maxWidth: .infinity,maxHeight: .infinity)
         .overlay(alignment: .bottom) { bar.padding(.bottom, 20) }
@@ -293,36 +284,66 @@ private struct RenameClip: View {
     }
 }
 
-private struct SearchDetails: View {
+struct SearchDetails: View {
     @ObservedObject var history: SearchHistory
     let item: SearchEntry
     @State private var confirm = false
     @Environment(\.dismiss) private var dismiss
+    private var current: SearchEntry { history.entries.first { $0.id == item.id } ?? item }
+
+    private var timestamp: String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy.MM.dd H:mm"
+        return format.string(from: item.date)
+    }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading,spacing: 18) {
-                    Text(item.date.formatted()).foregroundStyle(.secondary)
-                    if item.hasPhoto { LocalPhoto(url: history.photo(item), limit: 2048).scaledToFit().clipShape(.rect(cornerRadius: 20)) }
-                    if !item.question.isEmpty { Text(item.question).font(.title3).textSelection(.enabled) }
-                    if item.example { Text("本地示例").font(.caption) }
-                    if item.provider != nil { Text("Gemini").font(.caption) }
-                    if history.pending == item.id { ProgressView("正在回答") }
-                    else {
-                        let current = history.entries.first(where: { $0.id == item.id }) ?? item
+        ScrollView {
+            VStack(spacing: 0) {
+                if item.hasPhoto {
+                    Color.clear.aspectRatio(1, contentMode: .fit)
+                        .overlay {
+                            LocalPhoto(url: history.photo(item), limit: 2048).scaledToFill()
+                        }.clipped()
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if !item.question.isEmpty {
+                            Text(item.question).font(.system(size: 28, weight: .medium)).textSelection(.enabled)
+                        }
+                        Text(timestamp).font(.system(size: 20)).foregroundStyle(.tertiary)
+                    }
+                    if history.pending == item.id {
+                        StreamingAnswer(text: history.partial)
+                    } else {
                         MarkdownAnswer(current.response)
-                        if current.provider != nil && current.answer == nil && Gemini.configured {
+                        if let failure = current.failure, current.answer != nil {
+                            Text(failure).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if current.provider != nil && (current.answer == nil || current.failure != nil) && Gemini.configured {
                             Button("重试") { history.ask(current) }.disabled(history.pending != nil)
                         }
                     }
                     Button("删除此条回顾", role: .destructive) { confirm = true }.buttonStyle(.bordered)
-                }.frame(maxWidth: .infinity,alignment: .leading).padding()
-            }.navigationTitle("Nexus Search").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("完成") { dismiss() } }
-                .confirmationDialog("删除这条回顾和本机附件？",isPresented: $confirm) {
-                    Button("删除",role: .destructive) { history.remove(item); dismiss() }
                 }
+                .font(.system(size: 18))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.top, item.hasPhoto ? 16 : 64).padding(.bottom, 40)
+            }
+        }
+        .overlay(alignment: .top) {
+            if item.provider != nil || item.example {
+                Text(item.example ? "本地示例" : "Gemini")
+                    .font(.system(size: 16)).padding(.horizontal, 9).frame(height: 26)
+                    .panel(13).padding(.top, 24).allowsHitTesting(false)
+            }
+        }
+        .presentationCornerRadius(48)
+        .presentationDragIndicator(.visible)
+        .accessibilityAction(.escape) { dismiss() }
+        .confirmationDialog("删除这条回顾和本机附件？",isPresented: $confirm) {
+            Button("删除",role: .destructive) { history.remove(item); dismiss() }
         }
     }
 }

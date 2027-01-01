@@ -12,7 +12,6 @@ enum Popup { case mode, model }
 
 struct NexusRoot: View {
     @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .search
-    @AppStorage("model") var model = "Nexus mini"
     @State private var popup: Popup?
     @StateObject private var history = SearchHistory()
     @StateObject private var audio = AudioStore()
@@ -33,7 +32,7 @@ struct NexusRoot: View {
                         header.transition(.identity).zIndex(2)
                     }
                     if searching {
-                        ChatView(history: history)
+                        ChatView(history: history, bottomInset: proxy.safeAreaInsets.bottom > 50 ? 10 : 20)
                     } else {
                         ReviewView(mode: $mode, audio: audio, history: history)
                     }
@@ -50,7 +49,7 @@ struct NexusRoot: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, max(8, 69 - proxy.safeAreaInsets.top))
-            .padding(.bottom, searching ? (proxy.safeAreaInsets.bottom > 50 ? 10 : 20 - proxy.safeAreaInsets.bottom) : -proxy.safeAreaInsets.bottom)
+            .padding(.bottom, searching && proxy.safeAreaInsets.bottom > 50 ? 0 : -proxy.safeAreaInsets.bottom)
             .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: popup)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: mode)
         }
@@ -147,26 +146,36 @@ struct NexusRoot: View {
     }
 
     private var models: some View {
+        ModelMenu(names: [modelName], selected: modelName) { _ in popup = nil }
+    }
+}
+
+private struct ModelMenu: View {
+    let names: [String]
+    let selected: String
+    let select: (String) -> Void
+    private let rowHeight: CGFloat = 34
+
+    var body: some View {
         VStack(spacing: 0) {
-            ForEach(Gemini.configured ? ["Gemini Helium"] : ["Nexus mini", "Nexus", "Nexus Pro", "Experimental"], id: \.self) { name in
-                Button {
-                    if !Gemini.configured { model = name }
-                    popup = nil
-                } label: {
-                    HStack(spacing: 4) {
-                        if modelName == name { Glyph("Check").padding(.trailing, 8) }
-                        if name == "Nexus Pro" { Text("Nexus") }
-                        Text(name == "Nexus Pro" ? "Pro" : name)
-                            .foregroundStyle(name == "Experimental" || name == "Nexus Pro" ? AnyShapeStyle(Palette.pink) : AnyShapeStyle(.primary))
+            ForEach(names, id: \.self) { name in
+                Button { select(name) } label: {
+                    HStack(spacing: 12) {
+                        Glyph("Check").frame(width: 13).opacity(selected == name ? 1 : 0)
+                        Text(name).lineLimit(1).minimumScaleFactor(0.78)
                         Spacer(minLength: 0)
-                        if name == "Nexus Pro" || name == "Experimental" {
-                            Text("Pro").font(.system(size: 14,weight: .semibold)).foregroundStyle(.white)
-                                .frame(width: 38,height: 20).background(Palette.pink, in: Capsule())
-                        }
-                    }.frame(height: 34).contentShape(Rectangle()).lineLimit(1).minimumScaleFactor(0.78)
-                }
-                .accessibilityIdentifier("select-" + name)
+                    }.frame(height: rowHeight).contentShape(Rectangle())
+                }.accessibilityIdentifier("select-" + name)
             }
-        }.font(.system(size: 16,design: .rounded)).padding(.horizontal,24).padding(.vertical,9).frame(width: 199).panel(25)
+            Button {} label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus").frame(width: 13)
+                    Text("加入其他模型")
+                    Spacer(minLength: 0)
+                }.font(.system(size: 14)).frame(height: rowHeight)
+            }.disabled(true).foregroundStyle(.secondary).accessibilityIdentifier("addModel")
+        }
+        .font(.system(size: 16,design: .rounded))
+        .padding(.horizontal,24).padding(.vertical,10).frame(width: 199).panel(25)
     }
 }
