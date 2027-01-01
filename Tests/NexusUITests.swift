@@ -113,6 +113,7 @@ final class NexusUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["NEXUS_PHOTO_FIXTURE"] = "1"
+        app.launchEnvironment["NEXUS_API_FIXTURE"] = "1"
         app.launchArguments = ["-mode","search","-draft","Photo preview test"]
         app.launch()
         tap(app,"预览待发送照片")
@@ -130,6 +131,24 @@ final class NexusUITests: XCTestCase {
         screenshot("photo-zoom")
         tap(app,"关闭预览")
         XCTAssertTrue(app.buttons["放大查看照片"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["let count = 42"].waitForExistence(timeout: 6))
+        tap(app,"切换模式")
+        tap(app,"showAI")
+        tap(app,"questionCard")
+        let title = app.staticTexts["Photo preview test"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let body = app.scrollViews["reviewBody"].firstMatch
+        let cover = app.descendants(matching: .any)["reviewCover"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 4))
+        let origin = cover.frame
+        screenshot("cover-start")
+        body.swipeUp()
+        screenshot("cover-bottom")
+        XCTAssertEqual(cover.frame.minY, origin.minY, accuracy: 1)
+        XCTAssertEqual(cover.frame.height, origin.height, accuracy: 1)
+        body.swipeDown()
+        screenshot("cover-return")
+        XCTAssertEqual(cover.frame.minY, origin.minY, accuracy: 1)
     }
 
     @MainActor

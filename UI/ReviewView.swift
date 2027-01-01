@@ -299,14 +299,19 @@ struct SearchDetails: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if item.hasPhoto {
-                    Color.clear.aspectRatio(1, contentMode: .fit)
-                        .overlay {
-                            LocalPhoto(url: history.photo(item), limit: 2048).scaledToFill()
-                        }.clipped()
-                }
+        VStack(spacing: 0) {
+            if item.hasPhoto {
+                Color.clear.aspectRatio(1, contentMode: .fit)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .overlay {
+                        LocalPhoto(url: history.photo(item), limit: 2048).scaledToFill()
+                    }
+                    .clipped()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("回顾封面")
+                    .accessibilityIdentifier("reviewCover")
+            }
+            ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 3) {
                         if !item.question.isEmpty {
@@ -330,7 +335,7 @@ struct SearchDetails: View {
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 28).padding(.top, item.hasPhoto ? 16 : 64).padding(.bottom, 40)
-            }
+            }.accessibilityIdentifier("reviewBody")
         }
         .overlay(alignment: .top) {
             if item.provider != nil || item.example {
