@@ -75,19 +75,7 @@ struct MarkdownAnswer: View {
                 }
             }.padding(12).background(.primary.opacity(0.055), in: .rect(cornerRadius: 12))
         case let .table(rows):
-            ScrollView(.horizontal) {
-                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                    ForEach(rows.indices, id: \.self) { row in
-                        GridRow {
-                            ForEach(rows[row].indices, id: \.self) { col in
-                                inline(rows[row][col]).fontWeight(row == 0 ? .semibold : .regular)
-                                    .frame(maxWidth: 210, alignment: .leading)
-                                    .fixedSize(horizontal: false, vertical: true).padding(8)
-                            }
-                        }.background(.primary.opacity(row == 0 ? 0.08 : row.isMultiple(of: 2) ? 0.04 : 0))
-                    }
-                }.font(.subheadline)
-            }
+            AnswerTable(rows: rows, cell: inline)
         case .rule:
             Divider()
         }
@@ -170,5 +158,55 @@ struct MarkdownAnswer: View {
         }
         flush()
         return blocks
+    }
+}
+
+/// Resolve column widths before measuring text so each row grows with its tallest cell.
+private struct AnswerTable: View {
+    let rows: [[String]]
+    let cell: (String) -> Text
+    @State private var viewport: CGFloat = 300
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 100
+    @ScaledMetric(relativeTo: .subheadline) private var bodyWidth: CGFloat = 180
+
+    private var widths: [CGFloat] {
+        let count = rows.map(\.count).max() ?? 0
+        guard count > 1 else { return [viewport] }
+        if count == 2 {
+            let first = max(labelWidth, floor(viewport * 0.34))
+            return [first, max(bodyWidth, viewport - first)]
+        }
+        return (0..<count).map { col in
+            let length = rows.map { col < $0.count ? $0[col].count : 0 }.max() ?? 0
+            return max(viewport / CGFloat(count), length > 8 ? bodyWidth : labelWidth)
+        }
+    }
+
+    var body: some View {
+        let columns = widths
+        ScrollView(.horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows.indices, id: \.self) { row in
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(columns.indices, id: \.self) { col in
+                            cell(col < rows[row].count ? rows[row][col] : "")
+                                .fontWeight(row == 0 ? .semibold : .regular)
+                                .lineLimit(nil).lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 10)
+                                .frame(width: columns[col], alignment: .leading)
+                        }
+                    }
+                    .padding(.vertical, 11)
+                    .background(.primary.opacity(row == 0 ? 0.08 : row.isMultiple(of: 2) ? 0.04 : 0))
+                }
+            }
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if width > 0 { viewport = width }
+        }
     }
 }

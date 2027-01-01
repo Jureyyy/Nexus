@@ -76,7 +76,7 @@ enum Gemini {
             try await Task.sleep(for: .milliseconds(450))
             try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"## Gemini fixture reply"}}"###, publish: publish)
             try await Task.sleep(for: .seconds(4))
-            try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 语言 | 框架 |\n| --- | --- |\n| Swift | SwiftUI |"}}"###, publish: publish)
+            try await stream.receive(###"data: {"event_type":"step.delta","delta":{"type":"text","text":"\n\n支持 **粗体** 和 *斜体*。\n\n- 这是第一条\n- 这是第二条\n\n> 引用一段文字\n\n```swift\nlet count = 42\n```\n\n| 观察维度 | 图中特征 |\n| --- | --- |\n| 屏幕长宽比 | 接近正方形，展开后可以并排显示两个应用窗口，方便同时浏览和记录。 |\n| 状态栏样式 | 左侧为时间与多个应用通知图标，右侧为信号、Wi-Fi 与电池图标。 |\n| 外观细节 | 圆角、窄边框。 |"}}"###, publish: publish)
             try await stream.receive(#"data: {"event_type":"interaction.completed"}"#, publish: publish)
             return try stream.result()
         }

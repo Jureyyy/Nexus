@@ -20,7 +20,7 @@ struct ChatView: View {
     }
 
     var bottomInset: CGFloat
-    @State private var detail: SearchEntry?
+    @State private var preview: PhotoSource?
     @State private var composerHeight: CGFloat = 63
 
     private var composer: some View {
@@ -28,7 +28,10 @@ struct ChatView: View {
             if loading { ProgressView("正在读取照片") }
             if let data = history.attachment, let image = UIImage(data: data) {
                 HStack {
-                    Image(uiImage: image).resizable().scaledToFill().frame(width: 74,height: 74).clipShape(.rect(cornerRadius: 16))
+                    Button { editing = false; preview = .draft(data) } label: {
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: 74,height: 74).clipShape(.rect(cornerRadius: 16))
+                    }.accessibilityLabel("预览待发送照片")
                     Text(Gemini.configured ? "发送时交给 Gemini 处理" : "仅保存在本机").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button { history.attachment = nil } label: {
@@ -103,11 +106,11 @@ struct ChatView: View {
                     if let item = latest {
                         VStack(alignment: .leading, spacing: 16) {
                             if item.hasPhoto {
-                                Button { detail = item } label: {
+                                Button { editing = false; preview = .saved(history.photo(item)) } label: {
                                     LocalPhoto(url: history.photo(item)).scaledToFill()
                                         .frame(width: 105.5, height: 140.67)
                                         .clipShape(.rect(cornerRadius: 15))
-                                }.accessibilityLabel("查看图文详情")
+                                }.accessibilityLabel("放大查看照片")
                                     .frame(maxWidth: .infinity,alignment: .trailing)
                             }
                             if !item.question.isEmpty {
@@ -132,7 +135,7 @@ struct ChatView: View {
                 }
         }
         .font(.system(size: 16,design: .rounded))
-        .sheet(item: $detail) { SearchDetails(history: history, item: $0) }
+        .fullScreenCover(item: $preview) { PhotoViewer(source: $0) }
         .task(id: selected) {
             guard let selected else { return }
             loading = true
@@ -148,6 +151,9 @@ struct ChatView: View {
         }
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
+            if ProcessInfo.processInfo.environment["NEXUS_PHOTO_FIXTURE"] == "1" {
+                history.attachment = UIImage(named: "Cinema")?.jpegData(compressionQuality: 0.9)
+            }
             if ProcessInfo.processInfo.environment["NEXUS_POPUP"] == "typing" { editing = true }
         }
         #endif
@@ -172,6 +178,121 @@ struct StreamingAnswer: View {
             }.accessibilityElement(children: .ignore).accessibilityLabel("正在回答")
         } else {
             MarkdownAnswer(text)
+        }
+    }
+}
+
+private enum PhotoSource: Identifiable, Sendable {
+    case draft(Data)
+    case saved(URL)
+
+    var id: String {
+        switch self {
+        case .draft: return "draft"
+        case .saved(let url): return url.lastPathComponent
+        }
+    }
+
+    func load() throws -> Data {
+        switch self {
+        case .draft(let data): return data
+        case .saved(let url): return try Data(contentsOf: url)
+        }
+    }
+}
+
+private struct PhotoViewer: View {
+    let source: PhotoSource
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            if let image {
+                ZoomPhoto(image: image).ignoresSafeArea()
+            } else {
+                Group {
+                    if failed { Text("无法读取照片").foregroundStyle(.white) }
+                    else { ProgressView().tint(.white) }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.headline).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).background(.black.opacity(0.5), in: Circle())
+            }.padding(16).accessibilityLabel("关闭预览")
+        }
+        .accessibilityAction(.escape) { dismiss() }
+        .task {
+            let input = source
+            let data = await Task.detached(priority: .userInitiated) { try? input.load() }.value
+            guard !Task.isCancelled else { return }
+            if let data, let photo = UIImage(data: data) { image = photo }
+            else { failed = true }
+        }
+    }
+}
+
+private struct ZoomPhoto: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> PhotoScrollView { PhotoScrollView(image: image) }
+    func updateUIView(_ view: PhotoScrollView, context: Context) {}
+}
+
+private final class PhotoScrollView: UIScrollView, UIScrollViewDelegate {
+    private let photo: UIImageView
+    private var viewport = CGSize.zero
+
+    init(image: UIImage) {
+        photo = UIImageView(image: image)
+        super.init(frame: .zero)
+        contentInsetAdjustmentBehavior = .never
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        maximumZoomScale = 6
+        delegate = self
+        addSubview(photo)
+        photo.isAccessibilityElement = true
+        photo.accessibilityLabel = "照片预览"
+        let tap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
+        tap.numberOfTapsRequired = 2
+        addGestureRecognizer(tap)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != viewport, bounds.width > 0, bounds.height > 0,
+              let size = photo.image?.size else { return }
+        viewport = bounds.size
+        zoomScale = 1
+        let fit = min(bounds.width / size.width, bounds.height / size.height)
+        photo.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
+        contentSize = photo.frame.size
+        centerPhoto()
+    }
+
+    private func centerPhoto() {
+        photo.accessibilityValue = "\(Int((zoomScale * 100).rounded()))%"
+        let x = max(0, (bounds.width - photo.frame.width) / 2)
+        let y = max(0, (bounds.height - photo.frame.height) / 2)
+        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { photo }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPhoto() }
+
+    @objc private func toggleZoom(_ tap: UITapGestureRecognizer) {
+        if zoomScale > 1 {
+            setZoomScale(1, animated: true)
+        } else {
+            let point = tap.location(in: photo)
+            let size = CGSize(width: bounds.width / 3, height: bounds.height / 3)
+            zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
+                            width: size.width, height: size.height), animated: true)
         }
     }
 }

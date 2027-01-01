@@ -74,6 +74,12 @@ final class NexusUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["let count = 42"].exists)
         screenshot("streaming-answer")
         XCTAssertTrue(app.staticTexts["let count = 42"].waitForExistence(timeout: 6))
+        let multiline = app.staticTexts["接近正方形，展开后可以并排显示两个应用窗口，方便同时浏览和记录。"]
+        let next = app.staticTexts["状态栏样式"]
+        XCTAssertTrue(multiline.waitForExistence(timeout: 4))
+        XCTAssertTrue(next.exists)
+        XCTAssertGreaterThan(multiline.frame.height, next.frame.height)
+        XCTAssertGreaterThan(next.frame.minY, multiline.frame.maxY)
         screenshot("markdown-answer")
         app.terminate()
         app.launchArguments = ["-mode","review"]
@@ -100,6 +106,30 @@ final class NexusUITests: XCTestCase {
         let review = launch("review")
         tap(review,"questionCard")
         XCTAssertTrue(review.staticTexts["Nexus history"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPhotoPreview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["NEXUS_PHOTO_FIXTURE"] = "1"
+        app.launchArguments = ["-mode","search","-draft","Photo preview test"]
+        app.launch()
+        tap(app,"预览待发送照片")
+        tap(app,"关闭预览")
+        tap(app,"发送")
+        tap(app,"放大查看照片")
+        let photo = app.images["照片预览"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["删除此条回顾"].exists)
+        screenshot("photo-preview")
+        photo.doubleTap()
+        let zoomed = NSPredicate(format: "value == %@", "300%")
+        let enlarged = XCTNSPredicateExpectation(predicate: zoomed, object: photo)
+        XCTAssertEqual(XCTWaiter.wait(for: [enlarged], timeout: 5), .completed)
+        screenshot("photo-zoom")
+        tap(app,"关闭预览")
+        XCTAssertTrue(app.buttons["放大查看照片"].waitForExistence(timeout: 4))
     }
 
     @MainActor
