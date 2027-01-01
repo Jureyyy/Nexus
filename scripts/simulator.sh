@@ -3,6 +3,8 @@ set -euo pipefail
 mkdir -p out/screens
 work="$(mktemp -d)"
 xcodebuild -version
+xcrun swiftc -swift-version 5 App/ConversationStore.swift Tests/ConversationChecks.swift -lsqlite3 -o "$work/conversation-checks"
+"$work/conversation-checks"
 xcrun simctl list devices available | grep 'iPhone' | head -40 || true
 python3 - <<'PY' > "$work/devices"
 import json, subprocess
@@ -58,7 +60,7 @@ manifest = root / "manifest.json"
 if manifest.exists():
     for test in json.loads(manifest.read_text()):
         for item in test.get("attachments", []):
-            for label in ("paused-review", "paused-record", "restored-record", "review-fade", "cover-start", "cover-bottom", "cover-return", "photo-preview", "photo-zoom", "gemini-menu", "dots-first", "dots-next", "streaming-answer", "markdown-answer", "markdown-review", "waterfall-review"):
+            for label in ("paused-review", "paused-record", "restored-record", "review-fade", "cover-start", "cover-bottom", "cover-return", "photo-preview", "photo-zoom", "gemini-menu", "continuous-chat", "dots-first", "dots-next", "streaming-answer", "markdown-answer", "markdown-review", "waterfall-review"):
                 if label in item.get("suggestedHumanReadableName", ""):
                     src = root / item["exportedFileName"]
                     shutil.copyfile(src, "out/screens/" + label + src.suffix)

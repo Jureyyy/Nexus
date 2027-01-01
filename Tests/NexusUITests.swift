@@ -26,6 +26,26 @@ final class NexusUITests: XCTestCase {
     }
 
     @MainActor
+    func testContinuousChat() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["NEXUS_API_FIXTURE"] = "1"
+        app.launchEnvironment["NEXUS_CHAT_FIXTURE"] = "1"
+        app.launchArguments = ["-mode","search","-draft","First turn"]
+        app.launch()
+        tap(app, "发送")
+        XCTAssertTrue(app.staticTexts["Orchid 806"].waitForExistence(timeout: 6))
+        app.terminate()
+        app.launchArguments = ["-mode","search","-draft","Follow up"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Orchid 806"].waitForExistence(timeout: 6))
+        tap(app, "发送")
+        XCTAssertTrue(app.staticTexts["Context restored"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["First turn"].exists)
+        screenshot("continuous-chat")
+    }
+
+    @MainActor
     func testEmptyAndNavigation() {
         let app = launch()
         tap(app,"modelButton")

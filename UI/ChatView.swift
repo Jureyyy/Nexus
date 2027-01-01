@@ -5,18 +5,20 @@ struct ChatView: View {
     @ObservedObject var history: SearchHistory
     @AppStorage("draft") private var draft = ""
     @FocusState private var editing: Bool
-    @State private var copied = false
+    @State private var copied: UUID?
+    @State private var following = true
+    @State private var atEnd = true
     @State private var selected: PhotosPickerItem?
     @State private var loading = false
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var latest: SearchEntry? {
+    private var messages: [SearchEntry] {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["NEXUS_POPUP"] == "answer" {
-            return SearchEntry(id: UUID(),date: .now,question: "什么是Nexus AI？",hasPhoto: false)
+            return [SearchEntry(id: UUID(),date: .now,question: "什么是Nexus AI？",hasPhoto: false)]
         }
         #endif
-        return history.entries.first
+        return history.chat
     }
 
     var bottomInset: CGFloat
@@ -39,8 +41,8 @@ struct ChatView: View {
                     }.accessibilityLabel("移除照片")
                 }.padding(.horizontal,10)
             }
-            if Gemini.configured && history.attachment == nil && latest == nil {
-                Text("发送后由 Google Gemini 处理本次问题").font(.caption2).foregroundStyle(.secondary)
+            if Gemini.configured && history.attachment == nil && history.chat.isEmpty {
+                Text("Gemini 将处理本次消息及相关会话文字").font(.caption2).foregroundStyle(.secondary)
             }
             HStack(spacing: 5) {
                 TextField("Ask Nexus for help.", text: $draft, axis: .vertical)
@@ -56,7 +58,8 @@ struct ChatView: View {
                 } else if !trimmed.isEmpty || history.attachment != nil {
                     Button {
                         guard history.submit(trimmed) != nil else { return }
-                        copied = false
+                        copied = nil
+                        following = true
                         draft = ""
                         editing = false
                     } label: {
@@ -75,19 +78,19 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 8) {
                 StreamingAnswer(text: history.pending == item.id ? history.partial : item.response)
                     .id(item.id)
-                if history.pending == nil, let failure = item.failure, item.answer != nil {
+                if history.pending != item.id, let failure = item.failure, item.answer != nil {
                     Text(failure).font(.caption).foregroundStyle(.secondary)
                 }
-                if history.pending == nil && (item.example || item.answer != nil) {
+                if history.pending != item.id && (item.example || item.answer != nil) {
                     HStack(spacing: 0) {
                         Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
                         Button {
                             UIPasteboard.general.string = item.response
-                            copied = true
+                            copied = item.id
                         } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
                         ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
                         Spacer(minLength: 0)
-                        Text(copied ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption)
+                        Text(copied == item.id ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption)
                     }.padding(.leading,-8).opacity(0.43)
                 }
                 if item.provider != nil && (item.failure != nil || item.answer == nil) && history.pending == nil && Gemini.configured {
@@ -97,35 +100,80 @@ struct ChatView: View {
         }
     }
 
+    private func turn(_ item: SearchEntry) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if item.hasPhoto {
+                Button { editing = false; preview = .saved(history.photo(item)) } label: {
+                    LocalPhoto(url: history.photo(item)).scaledToFill()
+                        .frame(width: 105.5, height: 140.67)
+                        .clipShape(.rect(cornerRadius: 15))
+                }.accessibilityLabel("放大查看照片")
+                    .frame(maxWidth: .infinity,alignment: .trailing)
+            }
+            if !item.question.isEmpty {
+                Text(item.question)
+                    .foregroundStyle(Palette.pink)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            reply(item)
+        }.padding(.leading,12).padding(.trailing,12).padding(.top,14)
+    }
+
+    private func scrollToEnd(_ reader: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            if following { reader.scrollTo("chatEnd", anchor: .bottom) }
+        }
+    }
+
+    private func timeline(_ reader: ScrollViewProxy) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                Color.clear.frame(height: 38)
+                if history.hasOlder {
+                    Button("加载更早的消息") {
+                        following = false
+                        let anchor = history.chat.last?.id
+                        history.loadOlder()
+                        if let anchor {
+                            DispatchQueue.main.async { reader.scrollTo(anchor, anchor: .top) }
+                        }
+                    }.font(.footnote).foregroundStyle(.secondary).frame(height: 44)
+                }
+                ForEach(messages.reversed()) { item in
+                    turn(item).padding(.bottom, 10).id(item.id)
+                }
+                Color.clear.frame(height: composerHeight + bottomInset + 8)
+                    .id("chatEnd")
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        let height = proxy.bounds(of: .scrollView)?.height ?? 0
+                        return proxy.frame(in: .scrollView).maxY <= height + 32
+                    } action: { near in
+                        atEnd = near
+                        if near { following = true }
+                    }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollIndicators(.hidden)
+        .fadingTop()
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
+            if drag.translation.height > 10 { following = false }
+            if drag.translation.height < -10 && atEnd { following = true }
+        })
+        .onAppear { if messages.count > 1 { scrollToEnd(reader) } }
+        .onChange(of: history.chat.first?.id) { _, _ in scrollToEnd(reader) }
+        .onChange(of: history.partial) { _, _ in
+            if following && (history.pending == nil || history.pending == history.chat.first?.id) {
+                scrollToEnd(reader)
+            }
+        }
+        .onChange(of: composerHeight) { _, _ in if following { scrollToEnd(reader) } }
+        .onChange(of: editing) { _, focused in if focused && following { scrollToEnd(reader) } }
+    }
+
     var body: some View {
         ScrollViewReader { reader in
-            ScrollView {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: 38).id("start")
-                    if let item = latest {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if item.hasPhoto {
-                                Button { editing = false; preview = .saved(history.photo(item)) } label: {
-                                    LocalPhoto(url: history.photo(item)).scaledToFill()
-                                        .frame(width: 105.5, height: 140.67)
-                                        .clipShape(.rect(cornerRadius: 15))
-                                }.accessibilityLabel("放大查看照片")
-                                    .frame(maxWidth: .infinity,alignment: .trailing)
-                            }
-                            if !item.question.isEmpty {
-                                Text(item.question)
-                                    .foregroundStyle(Palette.pink)
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                            }
-                            reply(item)
-                        }.padding(.leading,12).padding(.trailing,12).padding(.top,14)
-                    }
-                }
-                .padding(.bottom, composerHeight + bottomInset + 18)
-            }.scrollDismissesKeyboard(.interactively)
-                .scrollIndicators(.hidden)
-                .fadingTop()
-                .onChange(of: history.entries.first?.id) { _, _ in reader.scrollTo("start", anchor: .top) }
+            timeline(reader)
                 .contentShape(Rectangle()).onTapGesture { editing = false }
                 .overlay(alignment: .bottom) {
                     composer

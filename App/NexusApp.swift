@@ -69,7 +69,7 @@ struct NexusRoot: View {
         #endif
         .buttonStyle(.plain)
         .onChange(of: phase) { _, next in
-            if next == .background { audio.suspend() }
+            if next == .background { history.checkpoint(); audio.suspend() }
         }
         .onChange(of: mode) { _, next in
             UserDefaults.standard.set(next.rawValue, forKey: "mode")

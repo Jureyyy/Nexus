@@ -1,38 +1,30 @@
 import SwiftUI
 import ImageIO
 
-struct SearchEntry: Codable, Identifiable {
-    let id: UUID
-    let date: Date
-    let question: String
-    let hasPhoto: Bool
-    var provider: String?
-    var answer: String?
-    var failure: String?
-
-    var example: Bool {
-        provider == nil && !hasPhoto && ["什么是Nexus AI？","什么是Nexus AI?","什么是Nexus AI"].contains(question)
-    }
-
-    var response: String {
-        if let answer { return answer }
-        if let failure { return failure }
-        if provider != nil { return "上次请求未完成，请重试。" }
-        return example ? "Nexus AI是由岛屿工作室所设计的为Nexus UI打造的智能体。你可以使用此AI进行问答、图片编辑、识图以及转录等智能体验。" : "这条记录仅保存在本机。"
-    }
-}
-
 @MainActor
 final class SearchHistory: ObservableObject {
-    @Published private(set) var entries: [SearchEntry] = []
+    @Published private(set) var chat: [SearchEntry] = [] // newest first, presented in reverse
+    @Published private(set) var hasOlder = false
+    @Published private(set) var legacy: [SearchEntry] = []
+    var entries: [SearchEntry] { chat + legacy }
+    private var store: ConversationStore?
+    private let pageSize = 30
+    private var lastCheckpoint = ContinuousClock.now
     @Published var error: String?
     @Published var attachment: Data?
     @Published private(set) var pending: UUID?
     @Published private(set) var partial = ""
     private var request: Task<Void,Never>?
-    private let folder = URL.applicationSupportDirectory.appending(path: "SearchHistory", directoryHint: .isDirectory)
+    private let folder: URL = {
+        var name = "SearchHistory"
+        #if DEBUG && targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        if env["NEXUS_PHOTO_FIXTURE"] == "1" { name = "PhotoTest" }
+        if env["NEXUS_CHAT_FIXTURE"] == "1" { name = "ConversationTest" }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory)
+    }()
     private var index: URL { folder.appending(path: "index.json") }
-    private var ready = false
 
     init() {
         do {
@@ -41,11 +33,26 @@ final class SearchHistory: ObservableObject {
             var flags = URLResourceValues()
             flags.isExcludedFromBackup = true
             try directory.setResourceValues(flags)
-            if FileManager.default.fileExists(atPath: index.path) {
-                entries = try JSONDecoder().decode([SearchEntry].self, from: Data(contentsOf: index))
-            }
-            ready = true
-        } catch { self.error = "无法读取本机回顾，暂时停止写入。" }
+            let url = folder.appending(path: "conversation.sqlite")
+            let database = try ConversationStore(url: url)
+            let page = try database.page(count: pageSize + 1)
+            chat = Array(page.prefix(pageSize))
+            hasOlder = page.count > pageSize
+            store = database
+        } catch { self.error = "无法打开当前会话。请检查本机存储后重新打开应用。" }
+        if FileManager.default.fileExists(atPath: index.path) {
+            do { legacy = try JSONDecoder().decode([SearchEntry].self, from: Data(contentsOf: index)) }
+            catch { self.error = "旧版回顾无法读取，原文件已保留。" }
+        }
+    }
+
+    func loadOlder() {
+        guard hasOlder, let store, let oldest = chat.last else { return }
+        do {
+            let page = try store.page(before: oldest.id, count: pageSize + 1)
+            hasOlder = page.count > pageSize
+            chat.append(contentsOf: page.prefix(pageSize))
+        } catch { self.error = "暂时无法加载更早的消息。" }
     }
 
     func photo(_ entry: SearchEntry) -> URL {
@@ -53,13 +60,14 @@ final class SearchHistory: ObservableObject {
     }
 
     func submit(_ question: String) -> SearchEntry? {
-        guard ready else { error = "无法打开本地回顾。"; return nil }
+        guard let store else { error = "无法打开本地回顾。"; return nil }
         guard pending == nil else { return nil }
         var item = SearchEntry(id: UUID(), date: .now, question: question, hasPhoto: attachment != nil)
         if Gemini.configured { item.provider = Gemini.model }
         do {
             try attachment?.write(to: photo(item), options: [.atomic, .completeFileProtection])
-            try persist([item] + entries)
+            try store.save(item)
+            chat.insert(item, at: 0)
             attachment = nil
             if item.provider != nil { ask(item) }
             return item
@@ -74,41 +82,78 @@ final class SearchHistory: ObservableObject {
 
     func ask(_ item: SearchEntry) {
         guard pending == nil, item.provider != nil, Gemini.configured else { return }
+        let isChat = chat.contains { $0.id == item.id }
+        guard isChat || legacy.contains(where: { $0.id == item.id }) else { return }
         pending = item.id
+        lastCheckpoint = .now
         let attachmentURL = photo(item)
         request = Task {
             defer { pending = nil; request = nil; partial = "" }
             var updated = item
             do {
                 let jpeg = item.hasPhoto ? try Data(contentsOf: attachmentURL) : nil
-                let text = try await Gemini.ask(item.question, jpeg: jpeg) { self.partial = $0 }
+                var context = ""
+                if isChat, let url = store?.url {
+                    context = try await Task.detached(priority: .userInitiated) {
+                        try ConversationStore(url: url, reading: true).context(for: item)
+                    }.value
+                }
+                try Task.checkCancellation()
+                let text = try await Gemini.ask(item.question, jpeg: jpeg, context: context) { piece in
+                    guard !Task.isCancelled else { return }
+                    let first = self.partial.isEmpty
+                    self.partial = piece
+                    if first || self.lastCheckpoint.duration(to: .now) >= .seconds(1) {
+                        self.checkpoint()
+                    }
+                }
                 try Task.checkCancellation()
                 updated.answer = text
                 updated.failure = nil
             } catch {
-                updated.answer = partial.isEmpty ? nil : partial
+                if !partial.isEmpty { updated.answer = partial }
                 if Task.isCancelled { updated.failure = "已停止生成。" }
                 else if let failure = error as? Gemini.Failure { updated.failure = failure.message }
                 else if let network = error as? URLError, network.code == .timedOut { updated.failure = "请求超时，请重试。" }
                 else { updated.failure = "请求失败，请检查网络或所选照片后重试。" }
             }
-            guard let i = entries.firstIndex(where: { $0.id == item.id }) else { return }
-            var result = entries
-            result[i] = updated
-            do { try persist(result) }
-            catch { entries = result; self.error = "回复未能保存到本机。" }
+            do {
+                if let i = chat.firstIndex(where: { $0.id == item.id }) {
+                    chat[i] = updated
+                    try store?.save(updated)
+                } else if let i = legacy.firstIndex(where: { $0.id == item.id }) {
+                    var result = legacy
+                    result[i] = updated
+                    try persistLegacy(result)
+                }
+            } catch { self.error = "回复未能完整保存到本机，请检查可用空间。" }
         }
     }
 
-    private func persist(_ updated: [SearchEntry]) throws {
+    func checkpoint() {
+        guard let pending, !partial.isEmpty, var item = chat.first(where: { $0.id == pending }) else { return }
+        lastCheckpoint = .now
+        item.answer = partial
+        item.failure = "上次生成中断，可重试。"
+        do { try store?.save(item, checkpoint: true) }
+        catch { self.error = "无法保存生成中的回复，请检查本机存储。" }
+    }
+
+    private func persistLegacy(_ updated: [SearchEntry]) throws {
         try JSONEncoder().encode(updated).write(to: index, options: [.atomic,.completeFileProtection])
-        entries = updated
+        legacy = updated
     }
 
     func remove(_ entry: SearchEntry) {
         if pending == entry.id { cancel() }
         do {
-            try persist(entries.filter { $0.id != entry.id })
+            if let i = chat.firstIndex(where: { $0.id == entry.id }) {
+                try store?.delete(entry.id)
+                chat.remove(at: i)
+                if hasOlder && chat.count < pageSize { loadOlder() }
+            } else {
+                try persistLegacy(legacy.filter { $0.id != entry.id })
+            }
             if entry.hasPhoto { try FileManager.default.removeItem(at: photo(entry)) }
         } catch { self.error = "未能完整删除，请检查本地存储。" }
     }

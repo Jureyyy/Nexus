@@ -117,8 +117,19 @@ struct ReviewView: View {
     }
 
     private var questions: some View {
+        VStack(spacing: 14) {
+            cards(history.chat)
+            if history.hasOlder {
+                Button("加载更早的问答") { history.loadOlder() }
+                    .font(.footnote).foregroundStyle(.secondary).frame(height: 44)
+            }
+            if !history.legacy.isEmpty { cards(history.legacy) }
+        }
+    }
+
+    private func cards(_ entries: [SearchEntry]) -> some View {
         WaterfallLayout {
-            ForEach(history.entries) { item in
+            ForEach(entries) { item in
                 Button { entry = item } label: {
                     VStack(alignment: .leading,spacing: 10) {
                         if item.hasPhoto {
