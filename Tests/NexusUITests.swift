@@ -25,6 +25,37 @@ final class NexusUITests: XCTestCase {
         button.tap()
     }
 
+    // One physical tap on clear glass, away from the symbol. Do not retry.
+    @MainActor
+    private func tapGlass(_ app: XCUIApplication, _ id: String) {
+        let button = app.buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), id)
+        XCTAssertTrue(button.isEnabled, id)
+        let point = button.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.5))
+        point.tap()
+    }
+
+    @MainActor
+    private func checkDetailBar(_ app: XCUIApplication, recording: Bool) {
+        tapGlass(app, "closeDetail")
+        XCTAssertTrue(app.buttons["closeDetail"].waitForNonExistence(timeout: 5))
+        tap(app, recording ? "recordingCard" : "questionCard")
+        tapGlass(app, "deleteDetail")
+        let confirm = app.buttons[recording ? "删除录音及转录" : "删除"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 4))
+        cancel.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 4))
+        tapGlass(app, recording ? "shareRecording" : "shareReview")
+        let sheetAction = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN %@", ["Copy", "复制", "Save to Files", "存储到文件", "More", "更多"])
+        ).firstMatch
+        let opened = sheetAction.waitForExistence(timeout: 8)
+        screenshot(recording ? "recording-share" : "review-share")
+        XCTAssertTrue(opened, app.debugDescription)
+    }
+
     @MainActor
     private func answer(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.descendants(matching: .any)
@@ -165,9 +196,7 @@ final class NexusUITests: XCTestCase {
         tap(app,"questionCard")
         XCTAssertTrue(answer(app, "Gemini fixture reply").waitForExistence(timeout: 5))
         screenshot("markdown-review")
-        tap(app,"shareReview")
-        Thread.sleep(forTimeInterval: 2)
-        screenshot("review-share")
+        checkDetailBar(app, recording: false)
     }
 
     @MainActor
@@ -332,9 +361,10 @@ final class NexusUITests: XCTestCase {
         let reopened = launch("record")
         tap(reopened,"recordingCard")
         XCTAssertTrue(reopened.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
-        tap(reopened,"shareRecording")
-        Thread.sleep(forTimeInterval: 2)
-        screenshot("recording-share")
+        tapGlass(reopened, "reprocess")
+        XCTAssertTrue(reopened.staticTexts["processingFeedback"].waitForExistence(timeout: 4))
+        screenshot("reprocess-feedback")
+        checkDetailBar(reopened, recording: true)
         reopened.terminate()
 
         let list = launch("record")

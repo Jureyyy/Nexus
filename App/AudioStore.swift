@@ -304,15 +304,18 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         }
     }
 
-    func process(_ clip: Clip) {
+    func process(_ clip: Clip, completion: ((String) -> Void)? = nil) {
         guard !busy, !active else { return }
         busy = true
         processingID = clip.id
         Task {
             defer { busy = false; processingID = nil }
             var updated = clip
+            var transcribed = false
+            var result = "已重新处理"
             do {
                 updated.transcript = try await transcribe(url(clip.id))
+                transcribed = true
                 updated.summary = ""
                 updated.status = "已在本机转录。此设备暂不支持端侧总结。"
                 // Publish the transcript before summarization, which can take much longer.
@@ -327,8 +330,11 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
                     let result = try await model.respond(to: updated.transcript)
                     updated.summary = result.content
                     updated.status = "已在本机处理"
+                } else {
+                    result = "转录已更新，端侧总结暂不可用"
                 }
             } catch {
+                result = transcribed ? "转录已更新，后续处理未完成" : "本机转录失败，原录音已保留"
                 if updated.transcript.isEmpty { updated.status = "录音已保存。无法在本机转录，请检查语音识别权限及普通话离线资源。" }
             }
             guard let index = items.firstIndex(where: { $0.id == clip.id }) else { return }
@@ -336,7 +342,11 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
             items[index] = updated
             do {
                 try JSONEncoder().encode(updated).write(to: url(clip.id,"json"),options: [.atomic,.completeFileProtection])
-            } catch { notice = "录音已保存，转录文本写入失败。" }
+            } catch {
+                result = "录音已保存，转录文本写入失败。"
+                notice = result
+            }
+            completion?(result)
         }
     }
 

@@ -312,6 +312,9 @@ private struct DetailIcon: View {
             .frame(width: 48, height: 48)
             .background(Color.red.opacity(destructive ? 0.08 : 0), in: Circle())
             .panel(24)
+            // Plain buttons and ShareLink must also accept touches in the clear
+            // parts of the glass, including the holes inside the symbol.
+            .contentShape(.interaction, Rectangle())
     }
 }
 
@@ -329,7 +332,9 @@ private struct DetailBar<Leading: View, Share: View>: View {
             if !recording { Spacer(minLength: 0) }
             Button(action: delete) { DetailIcon(symbol: "trash", destructive: true) }
                 .disabled(!canDelete)
+                .opacity(canDelete ? 1 : 0.4)
                 .accessibilityLabel(recording ? "删除录音" : "删除此条回顾")
+                .accessibilityIdentifier("deleteDetail")
             if recording { Spacer(minLength: 0) }
             share()
             Button { dismiss() } label: { DetailIcon(symbol: "xmark") }
@@ -360,6 +365,7 @@ private struct RecordingDetails: View {
     @State private var confirm = false
     @State private var renaming = false
     @State private var start = 0.0
+    @State private var reprocessResult: String?
 
     var body: some View {
         if let item = audio.items.first(where: { $0.id == id }) {
@@ -426,10 +432,37 @@ private struct RecordingDetails: View {
         }
         .frame(maxWidth: .infinity)
         .overlay(alignment: .leading) {
-            Button { audio.process(item) } label: { DetailIcon(symbol: "arrow.counterclockwise") }
-                .disabled(audio.busy || audio.active).padding(.leading, 48)
+            Button {
+                reprocessResult = nil
+                audio.process(item) { message in reprocessResult = message }
+            } label: {
+                DetailIcon(symbol: "arrow.counterclockwise")
+            }
+                .disabled(audio.busy || audio.active)
+                .opacity(audio.busy || audio.active ? 0.4 : 1)
                 .accessibilityLabel("重新处理").accessibilityIdentifier("reprocess")
+                .padding(.leading, 48)
+        }
+        .overlay(alignment: .top) {
+            if let message = processingMessage {
+                Text(message).font(.footnote).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .panel(16, interactive: false).allowsHitTesting(false)
+                    .accessibilityIdentifier("processingFeedback")
+                    .offset(y: -42)
+                    .task(id: message) {
+                        guard reprocessResult == message else { return }
+                        try? await Task.sleep(for: .seconds(5))
+                        if !Task.isCancelled { reprocessResult = nil }
+                    }
+            }
         }.buttonStyle(.plain)
+    }
+
+    private var processingMessage: String? {
+        if audio.active { return "保存当前录音后可重新处理" }
+        if audio.busy { return audio.processingID == id ? "正在本机处理…" : "正在处理其他录音" }
+        return reprocessResult
     }
 }
 
