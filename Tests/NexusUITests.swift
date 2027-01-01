@@ -209,13 +209,23 @@ final class NexusUITests: XCTestCase {
         let cards = review.buttons.matching(identifier:"questionCard")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
         screenshot("waterfall-review")
-        let first = cards.allElementsBoundByIndex.map { $0.frame }.filter { !$0.isEmpty }.sorted {
-            $0.minY == $1.minY ? $0.minX < $1.minX : $0.minY < $1.minY
-        }.prefix(3)
-        XCTAssertEqual(first.count,3)
-        XCTAssertEqual(first[0].minY,first[1].minY,accuracy: 2)
-        XCTAssertGreaterThan(first[0].height,first[1].height)
-        XCTAssertEqual(first[2].minX,first[1].minX,accuracy: 2)
-        XCTAssertEqual(first[2].minY-first[1].maxY,16,accuracy: 2)
+        var frames: [CGRect] = []
+        for card in cards.allElementsBoundByIndex {
+            let rect = card.frame
+            if !rect.isEmpty { frames.append(rect) }
+        }
+        frames.sort { (a: CGRect, b: CGRect) -> Bool in
+            if a.minY == b.minY { return a.minX < b.minX }
+            return a.minY < b.minY
+        }
+        guard frames.count >= 3 else { return XCTFail("Expected three history cards") }
+        let left = frames[0]
+        let right = frames[1]
+        let next = frames[2]
+        print("Waterfall frames: \(left), \(right), \(next)")
+        XCTAssertEqual(left.minY, right.minY, accuracy: 2)
+        XCTAssertGreaterThan(left.height, right.height)
+        XCTAssertEqual(next.minX, right.minX, accuracy: 2)
+        XCTAssertEqual(next.minY - right.maxY, 16, accuracy: 2)
     }
 }
