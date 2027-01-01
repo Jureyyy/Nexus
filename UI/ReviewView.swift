@@ -250,12 +250,15 @@ struct ReviewView: View {
                             card(item.title, preview(item), item.date, saved: true)
                         }.accessibilityIdentifier("recordingCard")
                         .buttonStyle(.plain)
-                        Button { audio.play(item) } label: {
-                            Image(systemName: audio.playing == item.id ? "stop.circle" : "play.circle")
-                                .font(.system(size: 29,weight: .regular))
+                        Button { audio.togglePlayback(item, from: 0) } label: {
+                            Image(systemName: audio.playing == item.id ? "pause.fill" : "play.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                                .frame(width: 30, height: 30)
+                                .background(scheme == .dark ? Color.white : Color.black, in: Circle())
                                 .frame(width: 44,height: 44).contentShape(Rectangle())
                         }
-                        .accessibilityLabel(audio.playing == item.id ? "停止播放" : "播放录音")
+                        .accessibilityLabel(audio.playing == item.id ? "暂停播放" : "播放录音")
                         .accessibilityIdentifier("cardPlayback")
                         .disabled(audio.active && !audio.paused)
                         .padding(.trailing,9).padding(.bottom,5)
@@ -388,9 +391,13 @@ private struct RecordingDetails: View {
                         AudioTimeline(audio: audio, clip: item, start: $start)
                             .padding(.horizontal, 13).padding(.top, 32)
                         transcript(item).padding(.horizontal, 24).padding(.top, 30)
-                    }.padding(.top, 71).padding(.bottom, 124)
+                    }.padding(.top, 71)
                 }
+                .contentMargins(.bottom, 124, for: .scrollContent)
+                .accessibilityIdentifier("recordingBody")
                 .fadingTop()
+                // Extend the masked viewport under the home indicator, keeping the controls inset.
+                .ignoresSafeArea(.container, edges: .bottom)
             }
             .overlay(alignment: .bottom) { controls(item).padding(.bottom, 12) }
             .presentationCornerRadius(48)
@@ -560,7 +567,7 @@ struct SearchDetails: View {
                 }
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 25).padding(.top, item.hasPhoto ? 16 : 84).padding(.bottom, 40)
+                .padding(.horizontal, 25).padding(.top, item.hasPhoto ? 16 : 84)
             }
             // Cancel only top overscroll, keeping the cover and text together at their original size.
             .visualEffect { [hasPhoto = item.hasPhoto] content, geometry in
@@ -568,6 +575,7 @@ struct SearchDetails: View {
             }
         }
         .contentMargins(.top, 0, for: .scrollContent)
+        .contentMargins(.bottom, 40, for: .scrollContent)
         .accessibilityIdentifier("reviewBody")
         .mask {
             if item.hasPhoto { Color.black }
@@ -579,6 +587,7 @@ struct SearchDetails: View {
                 }
             }
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .overlay(alignment: .top) { toolbar }
         .presentationCornerRadius(48)
         .presentationDragIndicator(.visible)

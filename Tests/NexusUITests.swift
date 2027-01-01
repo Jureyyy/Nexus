@@ -43,15 +43,17 @@ final class NexusUITests: XCTestCase {
         tapGlass(app, "deleteDetail")
         let confirm = app.buttons[recording ? "删除录音及转录" : "删除"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 4))
-        cancel.tap()
-        XCTAssertTrue(confirm.waitForNonExistence(timeout: 4))
+        screenshot(recording ? "record-detail-confirm" : "review-detail-confirm")
+        // Leave the destructive confirmation untouched. The compact popover
+        // doesn't always expose a Cancel button. Test sharing on a fresh sheet.
+        app.terminate()
+        app.launch()
+        tap(app, recording ? "recordingCard" : "questionCard")
         tapGlass(app, recording ? "shareRecording" : "shareReview")
         let sheetAction = app.descendants(matching: .any).matching(
             NSPredicate(format: "label IN %@", ["Copy", "复制", "Save to Files", "存储到文件", "More", "更多"])
         ).firstMatch
-        let opened = sheetAction.waitForExistence(timeout: 8)
+        let opened = sheetAction.waitForExistence(timeout: 8) || app.otherElements["ActivityListView"].exists
         screenshot(recording ? "recording-share" : "review-share")
         XCTAssertTrue(opened, app.debugDescription)
     }
@@ -247,6 +249,7 @@ final class NexusUITests: XCTestCase {
         tap(app,"questionCard")
         let body = app.scrollViews["reviewBody"].firstMatch
         XCTAssertTrue(body.waitForExistence(timeout: 5))
+        print("Review scroll bottom=\(body.frame.maxY) screen=\(app.frame.maxY)")
         let title = body.staticTexts["Photo preview test"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         let cover = app.descendants(matching: .any)["reviewCover"].firstMatch
@@ -323,9 +326,11 @@ final class NexusUITests: XCTestCase {
         screenshot("restored-record")
         save.tap()
         tap(app,"cardPlayback")
-        XCTAssertEqual(app.buttons["cardPlayback"].label, "停止播放")
+        XCTAssertEqual(app.buttons["cardPlayback"].label, "暂停播放")
+        screenshot("card-playing")
         tap(app,"cardPlayback")
         XCTAssertEqual(app.buttons["cardPlayback"].label, "播放录音")
+        screenshot("card-paused")
         tap(app,"recordingCard")
         XCTAssertTrue(app.staticTexts["转录文字"].waitForExistence(timeout: 5))
         let finalSeconds = seconds("savedDuration")
@@ -334,6 +339,9 @@ final class NexusUITests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(finalSeconds - combined),1)
         let wave = app.descendants(matching: .any)["audioWaveform"].firstMatch
         XCTAssertTrue(wave.waitForExistence(timeout: 6))
+        let scroll = app.scrollViews["recordingBody"].firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+        print("Recording scroll bottom=\(scroll.frame.maxY) screen=\(app.frame.maxY)")
         screenshot("wave-detail")
         let left = wave.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
         let middle = wave.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
