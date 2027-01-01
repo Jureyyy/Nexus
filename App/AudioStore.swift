@@ -132,6 +132,8 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         directory.appending(path: id.uuidString + "." + ext)
     }
 
+    func recordingFile(_ clip: Clip) -> URL { url(clip.id) }
+
     func toggle() {
         guard ready, !busy, !saving, permissionTask == nil else { return }
         if recorder != nil { pauseCapture(); return }
@@ -340,13 +342,25 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
         Task { @MainActor in if self.player?.url == file { self.stopPlayback() } }
     }
 
-    func delete(_ clip: Clip) {
+    @discardableResult
+    func delete(_ clip: Clip) -> Bool {
+        guard processingID != clip.id, items.contains(where: { $0.id == clip.id }) else { return false }
         if playing == clip.id { stopPlayback() }
         do {
-            let metadata = url(clip.id,"json")
-            if FileManager.default.fileExists(atPath: metadata.path) { try FileManager.default.removeItem(at: metadata) }
+            // A failed draft cleanup after saving must not resurrect a deleted recording.
+            let draftFolder = url(clip.id,"draft")
+            if FileManager.default.fileExists(atPath: draftFolder.path) {
+                try FileManager.default.removeItem(at: draftFolder)
+            }
             try FileManager.default.removeItem(at: url(clip.id))
             items.removeAll { $0.id == clip.id }
-        } catch { notice = "删除失败：" + error.localizedDescription }
+            let metadata = url(clip.id,"json")
+            if FileManager.default.fileExists(atPath: metadata.path) { try FileManager.default.removeItem(at: metadata) }
+            return true
+        } catch {
+            let removed = !items.contains(where: { $0.id == clip.id })
+            notice = (removed ? "录音已删除，但未能清理转录文件：" : "删除失败：") + error.localizedDescription
+            return removed
+        }
     }
 }

@@ -1,4 +1,54 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// The system requests the audio only when the user starts a transfer.
+private struct SharedRecording: Transferable {
+    let file: URL
+    let title: String
+
+    var filename: String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+        let clean = title.components(separatedBy: forbidden).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        var base = clean.lowercased().hasSuffix(".m4a") ? String(clean.dropLast(4)) : clean
+        while base.utf8.count > 180 { base.removeLast() }
+        return (base.isEmpty ? "录音" : base) + ".m4a"
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .mpeg4Audio) { (recording: SharedRecording) in
+            SentTransferredFile(recording.file, allowAccessingOriginalFile: false)
+        }
+        .suggestedFileName { $0.filename }
+    }
+}
+
+private struct RecordingShare: View {
+    let audio: AudioStore
+    let clip: Clip
+
+    var body: some View {
+        ShareLink(item: SharedRecording(file: audio.recordingFile(clip), title: clip.title),
+                  preview: SharePreview(clip.title, image: Image(systemName: "waveform"))) {
+            Label("分享录音", systemImage: "square.and.arrow.up")
+        }
+        .accessibilityLabel("分享录音")
+        .accessibilityIdentifier("shareRecording")
+    }
+}
+
+private struct ReviewShare: View {
+    let entry: SearchEntry
+
+    var body: some View {
+        let question = entry.question.isEmpty ? "[图片提问]" : entry.question
+        let answer = entry.answer ?? (entry.example ? entry.response : "")
+        ShareLink(item: "问：\(question)\n\n答：\(answer)") {
+            Label("分享问答", systemImage: "square.and.arrow.up")
+        }
+        .accessibilityIdentifier("shareReview")
+    }
+}
 
 struct ReviewView: View {
     @Binding var mode: Mode
@@ -6,6 +56,7 @@ struct ReviewView: View {
     @ObservedObject var history: SearchHistory
     @State private var selected: Clip?
     @State private var renaming: Clip?
+    @State private var deleting: Clip?
     @State private var entry: SearchEntry?
     @GestureState private var dragging: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,6 +88,14 @@ struct ReviewView: View {
             SearchDetails(history: history, item: item)
         }
         .sheet(item: $renaming) { clip in RenameClip(audio: audio, clip: clip) }
+        .confirmationDialog("删除录音？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible, presenting: deleting) { clip in
+            Button("删除录音及转录", role: .destructive) { audio.delete(clip) }
+            Button("取消", role: .cancel) {}
+        } message: { clip in
+            Text("将永久删除「\(clip.title)」、转录文字和摘要。")
+        }
     }
 
     private var captureStatus: some View {
@@ -147,6 +206,11 @@ struct ReviewView: View {
                         .background(Color(uiColor: .secondarySystemGroupedBackground))
                         .clipShape(.rect(cornerRadius: 30)).contentShape(Rectangle())
                 }.accessibilityIdentifier("questionCard")
+                .contextMenu {
+                    if history.pending != item.id && (item.answer != nil || item.example) {
+                        ReviewShare(entry: item)
+                    }
+                }
             }
         }
     }
@@ -165,6 +229,9 @@ struct ReviewView: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button("重命名", systemImage: "pencil") { renaming = item }
+                            RecordingShare(audio: audio, clip: item)
+                            Button("删除", systemImage: "trash", role: .destructive) { deleting = item }
+                                .disabled(audio.processingID == item.id)
                         }
                         Button { audio.play(item) } label: {
                             Image(systemName: audio.playing == item.id ? "stop.circle" : "play.circle")
@@ -246,14 +313,17 @@ private struct RecordingDetails: View {
                         HStack {
                             Button("重新处理") { audio.process(item) }.disabled(audio.busy || audio.active)
                             Spacer()
-                            Button("删除", role: .destructive) { confirm = true }.disabled(audio.busy)
+                            Button("删除", role: .destructive) { confirm = true }.disabled(audio.processingID == id)
                         }.buttonStyle(.bordered)
                     }.frame(maxWidth: .infinity,alignment: .leading).padding()
                 }.navigationTitle("录音详情").navigationBarTitleDisplayMode(.inline)
                     .sheet(isPresented: $renaming) { RenameClip(audio: audio,clip: item) }
-                    .toolbar { Button("完成") { dismiss() } }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { RecordingShare(audio: audio, clip: item) }
+                        ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                    }
                     .confirmationDialog("删除本机录音及转录？",isPresented: $confirm) {
-                        Button("删除录音及转录",role: .destructive) { audio.delete(item); dismiss() }
+                        Button("删除录音及转录",role: .destructive) { if audio.delete(item) { dismiss() } }
                     }
             }
         }
@@ -341,7 +411,10 @@ struct SearchDetails: View {
                             Button("重试") { history.ask(current) }.disabled(history.pending != nil)
                         }
                     }
-                    Button("删除此条回顾", role: .destructive) { confirm = true }.buttonStyle(.bordered)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { actions }
+                        VStack(alignment: .leading, spacing: 12) { actions }
+                    }.buttonStyle(.bordered)
                 }
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,5 +440,12 @@ struct SearchDetails: View {
         .confirmationDialog("删除这条回顾和本机附件？",isPresented: $confirm) {
             Button("删除",role: .destructive) { history.remove(item); dismiss() }
         }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if history.pending != item.id && (current.answer != nil || current.example) {
+            ReviewShare(entry: current)
+        }
+        Button("删除此条回顾", role: .destructive) { confirm = true }
     }
 }

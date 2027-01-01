@@ -115,6 +115,9 @@ final class NexusUITests: XCTestCase {
         tap(app,"questionCard")
         XCTAssertTrue(app.staticTexts["Gemini fixture reply"].waitForExistence(timeout: 5))
         screenshot("markdown-review")
+        tap(app,"shareReview")
+        Thread.sleep(forTimeInterval: 2)
+        screenshot("review-share")
     }
 
     @MainActor
@@ -263,6 +266,26 @@ final class NexusUITests: XCTestCase {
         let reopened = launch("record")
         tap(reopened,"recordingCard")
         XCTAssertTrue(reopened.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
+        tap(reopened,"shareRecording")
+        Thread.sleep(forTimeInterval: 2)
+        screenshot("recording-share")
+        reopened.terminate()
+
+        let list = launch("record")
+        let card = list.buttons["recordingCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1)
+        XCTAssertTrue(list.buttons["删除"].firstMatch.waitForExistence(timeout: 5))
+        screenshot("recording-actions")
+        tap(list,"删除")
+        XCTAssertTrue(list.buttons["删除录音及转录"].firstMatch.waitForExistence(timeout: 5))
+        screenshot("recording-confirm")
+        tap(list,"删除录音及转录")
+        XCTAssertTrue(list.staticTexts["留下想法"].waitForExistence(timeout: 5))
+        list.terminate()
+        list.launch()
+        XCTAssertTrue(list.staticTexts["留下想法"].waitForExistence(timeout: 5))
+        XCTAssertFalse(card.exists)
     }
 
     @MainActor
