@@ -5,7 +5,10 @@ import ImageIO
 final class SearchHistory: ObservableObject {
     @Published private(set) var chat: [SearchEntry] = [] // newest first, presented in reverse
     @Published private(set) var hasOlder = false
-    @Published private(set) var legacy: [SearchEntry] = []
+    @Published private var legacyIndex: [SearchEntry] = []
+    @Published private var recycledTurns: [SearchEntry] = []
+    var legacy: [SearchEntry] { legacyIndex.filter { $0.removedAt == nil } }
+    var recycled: [SearchEntry] { recycledTurns + legacyIndex.filter { $0.removedAt != nil } }
     var entries: [SearchEntry] { chat + legacy }
     @Published private(set) var activeSession = ""
     var currentMessages: [SearchEntry] { Array(chat.prefix { $0.session == activeSession }) }
@@ -54,9 +57,10 @@ final class SearchHistory: ObservableObject {
             hasOlder = page.count > pageSize
             store = database
             activeSession = database.sessionID
+            recycledTurns = try database.recycled()
         } catch { self.error = "无法打开当前会话。请检查本机存储后重新打开应用。" }
         if FileManager.default.fileExists(atPath: index.path) {
-            do { legacy = try JSONDecoder().decode([SearchEntry].self, from: Data(contentsOf: index)) }
+            do { legacyIndex = try JSONDecoder().decode([SearchEntry].self, from: Data(contentsOf: index)) }
             catch { self.error = "旧版回顾无法读取，原文件已保留。" }
         }
     }
@@ -138,8 +142,8 @@ final class SearchHistory: ObservableObject {
                 if let i = chat.firstIndex(where: { $0.id == item.id }) {
                     chat[i] = updated
                     try store?.save(updated)
-                } else if let i = legacy.firstIndex(where: { $0.id == item.id }) {
-                    var result = legacy
+                } else if let i = legacyIndex.firstIndex(where: { $0.id == item.id && $0.removedAt == nil }) {
+                    var result = legacyIndex
                     result[i] = updated
                     try persistLegacy(result)
                 }
@@ -158,21 +162,71 @@ final class SearchHistory: ObservableObject {
 
     private func persistLegacy(_ updated: [SearchEntry]) throws {
         try JSONEncoder().encode(updated).write(to: index, options: [.atomic,.completeFileProtection])
-        legacy = updated
+        legacyIndex = updated
     }
 
-    func remove(_ entry: SearchEntry) {
-        if pending == entry.id { cancel() }
+    @discardableResult
+    func remove(_ entry: SearchEntry) -> Bool {
+        let date = Date()
         do {
-            if let i = chat.firstIndex(where: { $0.id == entry.id }) {
-                try store?.delete(entry.id)
+            if let i = chat.firstIndex(where: { $0.id == entry.id }), let store {
+                var saved = chat[i]
+                if pending == entry.id {
+                    if !partial.isEmpty { saved.answer = partial }
+                    saved.failure = "已停止生成。"
+                    try store.save(saved)
+                    cancel()
+                }
+                try store.setRemoved(entry.id, at: date)
+                saved.removedAt = date
+                saved.answer = nil
+                saved.failure = nil
+                recycledTurns.insert(saved, at: 0)
                 chat.remove(at: i)
                 if hasOlder && chat.count < pageSize { loadOlder() }
-            } else {
-                try persistLegacy(legacy.filter { $0.id != entry.id })
+            } else if let i = legacyIndex.firstIndex(where: { $0.id == entry.id && $0.removedAt == nil }) {
+                var result = legacyIndex
+                result[i].removedAt = date
+                try persistLegacy(result)
+                if pending == entry.id { cancel() }
+            } else { return false }
+            return true
+        } catch { self.error = "无法移入回收，请检查本机存储。"; return false }
+    }
+
+    func restore(_ entry: SearchEntry) {
+        guard pending != entry.id else { return }
+        do {
+            if let i = legacyIndex.firstIndex(where: { $0.id == entry.id && $0.removedAt != nil }) {
+                var result = legacyIndex
+                result[i].removedAt = nil
+                try persistLegacy(result)
+            } else if let store, recycledTurns.contains(where: { $0.id == entry.id }) {
+                try store.setRemoved(entry.id, at: nil)
+                recycledTurns.removeAll { $0.id == entry.id }
+                let count = max(pageSize, chat.count + 1)
+                let page = try store.page(count: count + 1)
+                chat = Array(page.prefix(count))
+                hasOlder = page.count > count
             }
-            if entry.hasPhoto { try FileManager.default.removeItem(at: photo(entry)) }
-        } catch { self.error = "未能完整删除，请检查本地存储。" }
+        } catch { self.error = "无法刷新回顾，请检查本机存储并重新打开应用。" }
+    }
+
+    func purge(_ entry: SearchEntry) {
+        guard recycled.contains(where: { $0.id == entry.id }) else { return }
+        do {
+            if legacyIndex.contains(where: { $0.id == entry.id }) {
+                try persistLegacy(legacyIndex.filter { $0.id != entry.id })
+            } else {
+                guard let store else { throw ConversationStore.StoreError.database }
+                try store.delete(entry.id)
+                recycledTurns.removeAll { $0.id == entry.id }
+            }
+            let url = photo(entry)
+            if entry.hasPhoto && FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
+            }
+        } catch { self.error = "未能完整删除，请检查本机存储。" }
     }
 
     nonisolated static func resized(_ data: Data, limit: Int) -> Data? {

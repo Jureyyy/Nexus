@@ -7,7 +7,7 @@ struct NexusApp: App {
     }
 }
 
-enum Mode: String { case search, review, record }
+enum Mode: String { case search, review, record, recycle }
 enum Popup { case mode, model }
 
 private struct ModelAnchor: PreferenceKey {
@@ -20,6 +20,9 @@ private struct ModelAnchor: PreferenceKey {
 struct NexusRoot: View {
     @State private var mode = Mode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .search
     @State private var profile = false
+    @State private var showTip = !UserDefaults.standard.bool(forKey: "modeTipShown")
+        && UserDefaults.standard.object(forKey: "mode") == nil
+        && !FileManager.default.fileExists(atPath: URL.applicationSupportDirectory.appending(path: "SearchHistory").path)
     @State private var popup: Popup?
     @StateObject private var history = SearchHistory()
     @StateObject private var audio = AudioStore()
@@ -46,6 +49,13 @@ struct NexusRoot: View {
                         ReviewView(mode: $mode, audio: audio, history: history)
                     }
                 }
+                if showTip && searching && popup == nil && !profile {
+                    SwitchTip { showTip = false }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 61)
+                        .transition(.scale(scale: 0.92, anchor: .topLeading).combined(with: .opacity))
+                        .onAppear { UserDefaults.standard.set(true, forKey: "modeTipShown") }
+                }
                 if let popup {
                     Color.black.opacity(0.001).ignoresSafeArea().onTapGesture { self.popup = nil }
                     if popup == .mode {
@@ -67,6 +77,7 @@ struct NexusRoot: View {
             .padding(.horizontal, 20)
             .padding(.top, max(8, 69 - proxy.safeAreaInsets.top))
             .padding(.bottom, searching && proxy.safeAreaInsets.bottom > 50 ? 0 : -proxy.safeAreaInsets.bottom)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showTip)
             .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: popup)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: mode)
         }
@@ -86,13 +97,17 @@ struct NexusRoot: View {
         #endif
         .sheet(isPresented: $profile) { ProfileView() }
         .buttonStyle(.plain)
+        .onChange(of: popup) { _, _ in showTip = false }
+        .onChange(of: profile) { _, _ in showTip = false }
+        .onChange(of: history.pending) { _, _ in showTip = false }
+        .onChange(of: history.chat.first?.id) { _, _ in showTip = false }
         .onChange(of: phase) { _, next in
-            if next == .background { history.checkpoint(); audio.suspend() }
+            if next == .background { showTip = false; history.checkpoint(); audio.suspend() }
         }
         .onChange(of: mode) { _, next in
             UserDefaults.standard.set(next.rawValue, forKey: "mode")
             if next == .search { audio.suspend() }
-            else if next == .review { audio.stopPlayback() }
+            else if next != .record { audio.stopPlayback() }
         }
         .alert("记录", isPresented: Binding(get: { audio.notice != nil }, set: { if !$0 { audio.notice = nil } })) {
             Button("好") { audio.notice = nil }
@@ -103,7 +118,7 @@ struct NexusRoot: View {
     }
 
     @ViewBuilder private var backdrop: some View {
-        if mode == .record {
+        if !searching {
             RadialGradient(colors: [scheme == .dark ? Color.cyan.opacity(0.15) : Color(red: 0.87, green: 1, blue: 1),
                                     Color(uiColor: .systemBackground)], center: UnitPoint(x: 0.65,y: 0.2), startRadius: 0, endRadius: 600)
                 .background(Color(uiColor: .systemBackground))
@@ -131,7 +146,7 @@ struct NexusRoot: View {
                 }
                 .anchorPreference(key: ModelAnchor.self, value: .bounds) { $0 }
                 .padding(.leading, 16).accessibilityLabel("模型 " + modelName).accessibilityIdentifier("modelButton")
-            } else { Spacer(); Text(mode == .review ? "Review" : "记录") }
+            } else { Spacer(); Text(mode == .review ? "回顾" : mode == .record ? "记录" : "回收") }
             Spacer()
             if searching {
                 Button { history.startConversation() } label: {
@@ -143,7 +158,7 @@ struct NexusRoot: View {
                 .accessibilityLabel("新建对话").accessibilityIdentifier("newChat")
             }
             Button { profile = true } label: {
-                Glyph("Account").frame(width: 48,height: 48).panel(24)
+                Glyph("Account").frame(width: 48,height: 48).panel(24).contentShape(.interaction, Rectangle())
             }.accessibilityLabel("个人").accessibilityIdentifier("profile")
         }.font(.system(size: 20, design: .rounded))
     }
@@ -212,6 +227,8 @@ private struct ModelMenu: View {
 
 private struct ProfileView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var usage = ModelUsage.shared
     private var models: [String] { Set(usage.models.keys).union([Gemini.model]).sorted() }
     private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -219,24 +236,41 @@ private struct ProfileView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("个人").frame(maxWidth: .infinity).frame(height: 48)
-                    .overlay(alignment: .trailing) {
-                        Button { dismiss() } label: {
-                            Image(systemName: "xmark").frame(width: 48,height: 48).panel(24)
-                        }.buttonStyle(.plain).accessibilityLabel("关闭").accessibilityIdentifier("closeProfile")
-                    }.padding(.horizontal, 20).padding(.top, 24)
-                .zIndex(1)
+            HStack {
+                if editing {
+                    Button { editing = false } label: { DetailIcon(symbol: "chevron.left") }
+                        .accessibilityLabel("返回")
+                }
+                Spacer()
+                Button { dismiss() } label: { DetailIcon(symbol: "xmark") }
+                    .accessibilityLabel("关闭").accessibilityIdentifier("closeProfile")
+            }
+            .overlay { Text(editing ? "Nexus Account" : "个人").allowsHitTesting(false) }
+            .buttonStyle(.plain).padding(.horizontal, 20).padding(.top, 24).zIndex(1)
             ScrollView {
-                profileContent.padding(.top, 56)
-            }.fadingTop()
+                Group {
+                    if editing {
+                        ProfileEditor { editing = false }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    } else { profileContent }
+                }.padding(.top, 56)
+            }
+            .id(editing)
+            .scrollDismissesKeyboard(.interactively)
+            .contentMargins(.bottom, 40, for: .scrollContent)
+            .fadingTop()
+            .ignoresSafeArea(.container, edges: .bottom)
         }
         .font(.system(size: 20, design: .rounded))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: editing)
         .presentationCornerRadius(48).presentationDragIndicator(.visible)
     }
 
     private var profileContent: some View {
         VStack(spacing: 0) {
-                heading("API")
+                heading("Nexus Account")
+                ProfileRow { editing = true }
+                heading("API").padding(.top, 36)
                 VStack(spacing: 8) {
                     ForEach(models, id: \.self) { model in
                         UsageCard(name: model == Gemini.model ? "Gemini Helium" : model,

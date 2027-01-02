@@ -7,6 +7,7 @@ struct Clip: Codable, Identifiable {
     let id: UUID
     let date: Date
     var name: String?
+    var removedAt: Date?
     var duration: TimeInterval?
     var title: String { name ?? date.formatted(.dateTime.month().day()) + "录音" }
     var transcript = ""
@@ -82,6 +83,7 @@ private struct RecordingDraft {
 
 @MainActor
 final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAudioRecorderDelegate {
+    @Published private(set) var recycled: [Clip] = []
     @Published private(set) var items: [Clip] = []
     @Published private(set) var active = false
     @Published private(set) var paused = false
@@ -120,7 +122,8 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
                 guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { continue }
                 let saved = try? JSONDecoder().decode(Clip.self, from: Data(contentsOf: url(id,"json")))
                 let date = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate
-                items.append(saved ?? Clip(id: id, date: date ?? .now))
+                if let saved, saved.removedAt != nil { recycled.append(saved) }
+                else { items.append(saved ?? Clip(id: id, date: date ?? .now)) }
             }
             items.sort { $0.date > $1.date }
             for folder in files where folder.pathExtension == "draft" {
@@ -445,8 +448,32 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
     }
 
     @discardableResult
-    func delete(_ clip: Clip) -> Bool {
-        guard processingID != clip.id, items.contains(where: { $0.id == clip.id }) else { return false }
+    func moveToRecycle(_ clip: Clip) -> Bool {
+        guard processingID != clip.id, var saved = items.first(where: { $0.id == clip.id }) else { return false }
+        saved.removedAt = .now
+        do {
+            try JSONEncoder().encode(saved).write(to: url(saved.id,"json"), options: [.atomic,.completeFileProtection])
+            if playbackTime(saved.id) != nil { stopPlayback() }
+            items.removeAll { $0.id == saved.id }
+            recycled.insert(saved, at: 0)
+            return true
+        } catch { notice = "未能移入回收，原录音已保留。"; return false }
+    }
+
+    func restore(_ clip: Clip) {
+        guard var saved = recycled.first(where: { $0.id == clip.id }) else { return }
+        saved.removedAt = nil
+        do {
+            try JSONEncoder().encode(saved).write(to: url(saved.id,"json"), options: [.atomic,.completeFileProtection])
+            recycled.removeAll { $0.id == saved.id }
+            items.append(saved)
+            items.sort { $0.date > $1.date }
+        } catch { notice = "无法复原录音，请检查本机存储。" }
+    }
+
+    @discardableResult
+    func purge(_ clip: Clip) -> Bool {
+        guard processingID != clip.id, recycled.contains(where: { $0.id == clip.id }) else { return false }
         if playbackTime(clip.id) != nil { stopPlayback() }
         do {
             // A failed draft cleanup after saving must not resurrect a deleted recording.
@@ -455,13 +482,13 @@ final class AudioStore: NSObject, ObservableObject, AVAudioPlayerDelegate, AVAud
                 try FileManager.default.removeItem(at: draftFolder)
             }
             try FileManager.default.removeItem(at: url(clip.id))
-            items.removeAll { $0.id == clip.id }
+            recycled.removeAll { $0.id == clip.id }
             try? FileManager.default.removeItem(at: WaveformCache.sidecar(url(clip.id)))
             let metadata = url(clip.id,"json")
             if FileManager.default.fileExists(atPath: metadata.path) { try FileManager.default.removeItem(at: metadata) }
             return true
         } catch {
-            let removed = !items.contains(where: { $0.id == clip.id })
+            let removed = !recycled.contains(where: { $0.id == clip.id })
             notice = (removed ? "录音已删除，但未能清理转录文件：" : "删除失败：") + error.localizedDescription
             return removed
         }

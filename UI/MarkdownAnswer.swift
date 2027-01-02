@@ -32,6 +32,7 @@ struct MarkdownAnswer: View {
 
     private let blocks: [Block]
     private let size: CGFloat
+    private let exporting: Bool
     private var bodyFont: UIFont {
         let font = UIFont.systemFont(ofSize: size)
         guard let descriptor = font.fontDescriptor.withDesign(.rounded) else { return font }
@@ -43,7 +44,8 @@ struct MarkdownAnswer: View {
         return .boldSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style).pointSize)
     }
 
-    init(_ source: String, size: CGFloat = 16) {
+    init(_ source: String, size: CGFloat = 16, exporting: Bool = false) {
+        self.exporting = exporting
         self.size = size
         blocks = Self.parse(source)
     }
@@ -69,6 +71,63 @@ struct MarkdownAnswer: View {
 
     @ViewBuilder
     private func render(_ block: Block) -> some View {
+        if exporting {
+            printable(block)
+        } else {
+            interactive(block)
+        }
+    }
+
+    // ImageRenderer cannot snapshot UIKit text views or horizontally clipped scroll views.
+    private func inline(_ text: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        guard var parsed = try? AttributedString(markdown: text, options: options) else { return Text(verbatim: text) }
+        parsed.link = nil
+        return Text(parsed)
+    }
+
+    @ViewBuilder
+    private func printable(_ block: Block) -> some View {
+        switch block {
+        case let .heading(level, title):
+            inline(title).font(.system(size: level == 1 ? 25 : 21, weight: .semibold))
+        case let .text(value):
+            inline(value)
+        case let .item(marker, value, indent):
+            HStack(alignment: .top, spacing: 7) {
+                Text(verbatim: marker).fixedSize()
+                inline(value)
+            }.padding(.leading, CGFloat(indent) * 10)
+        case let .quote(value):
+            inline(value).foregroundStyle(.secondary).padding(.leading, 12)
+                .overlay(alignment: .leading) { Capsule().fill(.secondary).frame(width: 3) }
+        case let .code(_, code):
+            Text(verbatim: code).font(.system(size: 16, design: .monospaced))
+                .padding(12).background(.primary.opacity(0.055), in: .rect(cornerRadius: 12))
+        case let .table(rows):
+            let count = rows.map(\.count).max() ?? 0
+            VStack(spacing: 0) {
+                ForEach(rows.indices, id: \.self) { i in
+                    if count <= 6 {
+                        HStack(alignment: .top, spacing: 8) {
+                            ForEach(0..<count, id: \.self) { column in
+                                inline(column < rows[i].count ? rows[i][column] : "")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.padding(8).background(.primary.opacity(i.isMultiple(of: 2) ? 0.06 : 0))
+                    } else {
+                        inline(rows[i].joined(separator: "  ·  ")).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8).background(.primary.opacity(i.isMultiple(of: 2) ? 0.06 : 0))
+                    }
+                }
+            }.font(.system(size: 16))
+        case .rule:
+            Divider()
+        }
+    }
+
+    @ViewBuilder
+    private func interactive(_ block: Block) -> some View {
         switch block {
         case let .heading(level, title):
             SelectableAnswerText(source: title, font: headingFont(level), spacing: 0)

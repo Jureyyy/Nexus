@@ -17,6 +17,7 @@ struct ChatView: View {
     @ObservedObject var history: SearchHistory
     @AppStorage("draft") private var draft = ""
     @FocusState private var editing: Bool
+    @State private var sharing: SearchEntry?
     @State private var copied: UUID?
     @State private var following = true
     @State private var atEnd = true
@@ -100,7 +101,9 @@ struct ChatView: View {
                             UIPasteboard.general.string = item.response
                             copied = item.id
                         } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
-                        ShareLink(item: item.response) { Glyph("Share").frame(width: 34,height: 38) }.accessibilityLabel("分享")
+                        Button { editing = false; sharing = item } label: {
+                            Glyph("Share").frame(width: 34,height: 38).contentShape(Rectangle())
+                        }.accessibilityLabel("分享").accessibilityIdentifier("shareAnswer")
                         Spacer(minLength: 0)
                         Text(copied == item.id ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption)
                     }.padding(.leading,-8).opacity(0.43)
@@ -191,12 +194,18 @@ struct ChatView: View {
         ScrollViewReader { reader in
             timeline(reader)
                 .contentShape(Rectangle()).onTapGesture { editing = false }
+                .overlay {
+                    if messages.isEmpty && trimmed.isEmpty && history.attachment == nil && !loading {
+                        WelcomePrompt().padding(.bottom, composerHeight + bottomInset + 72)
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     composer
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                         .padding(.bottom, bottomInset)
                 }
         }
+        .conversationShare($sharing, answerOnly: true)
         .font(.system(size: 16,design: .rounded))
         .fullScreenCover(item: $preview) { PhotoViewer(source: $0) }
         .task(id: selected) {

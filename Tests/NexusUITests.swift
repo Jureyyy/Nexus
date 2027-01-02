@@ -41,7 +41,7 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["closeDetail"].waitForNonExistence(timeout: 5))
         tap(app, recording ? "recordingCard" : "questionCard")
         tapGlass(app, "deleteDetail")
-        let confirm = app.buttons[recording ? "删除录音及转录" : "删除"].firstMatch
+        let confirm = app.buttons["移入回收"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         screenshot(recording ? "record-detail-confirm" : "review-detail-confirm")
         // Leave the destructive confirmation untouched. The compact popover
@@ -50,6 +50,18 @@ final class NexusUITests: XCTestCase {
         app.launch()
         tap(app, recording ? "recordingCard" : "questionCard")
         tapGlass(app, recording ? "shareRecording" : "shareReview")
+        if !recording {
+            tap(app, "makeCard")
+            XCTAssertTrue(app.buttons["存到相册"].waitForExistence(timeout: 8))
+            screenshot("card-image")
+            tap(app, "PDF")
+            XCTAssertTrue(app.buttons["存到相册"].waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["存到文件"].waitForExistence(timeout: 8))
+            screenshot("card-pdf")
+            tap(app, "closePreview")
+            tapGlass(app, "shareReview")
+            tap(app, "plainShare")
+        }
         let sheetAction = app.descendants(matching: .any).matching(
             NSPredicate(format: "label IN %@", ["Copy", "复制", "Save to Files", "存储到文件", "More", "更多"])
         ).firstMatch
@@ -109,9 +121,16 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["删除"].firstMatch.waitForExistence(timeout: 5))
         screenshot("review-actions")
         tap(app,"删除")
-        tap(app,"删除此条回顾")
+        tap(app,"移入回收")
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertEqual(cards.count, 1)
+        app.terminate()
+        app.launchArguments = ["-mode","recycle"]
+        app.launch()
+        tap(app,"restoreItem")
+        tap(app,"tab-review")
+        XCTAssertTrue(cards.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(cards.count, 2)
     }
 
     @MainActor
@@ -133,15 +152,16 @@ final class NexusUITests: XCTestCase {
         left.press(forDuration: 0.2, thenDragTo: right)
         XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5),app.debugDescription)
         right.press(forDuration: 0.2, thenDragTo: left)
-        XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["回顾"].waitForExistence(timeout: 5))
         let center = left.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.press(forDuration: 0.12, thenDragTo: center.withOffset(CGVector(dx: 130, dy: -28)))
+        XCTAssertTrue(app.staticTexts["回收"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5))
         left.tap()
         right.tap()
         XCTAssertTrue(app.buttons["recordToggle"].waitForExistence(timeout: 5))
         left.tap()
-        XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["回顾"].waitForExistence(timeout: 5))
         tap(app,"切换模式")
         tap(app,"showSearch")
         XCTAssertTrue(app.buttons["modelButton"].waitForExistence(timeout: 5))
@@ -191,7 +211,7 @@ final class NexusUITests: XCTestCase {
         app.staticTexts["87"].swipeUp()
         XCTAssertEqual(close.frame.midY, y, accuracy: 2)
         screenshot("profile-scroll")
-        tap(app, "closeProfile")
+        tapGlass(app, "closeProfile")
         app.terminate()
         app.launchArguments = ["-mode","review"]
         app.launch()
@@ -234,7 +254,7 @@ final class NexusUITests: XCTestCase {
         tap(app,"放大查看照片")
         let photo = app.images["照片预览"]
         XCTAssertTrue(photo.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["删除此条回顾"].exists)
+        XCTAssertFalse(app.buttons["移入回收"].exists)
         screenshot("photo-preview")
         photo.doubleTap()
         let zoomed = NSPredicate(format: "value == %@", "300%")
@@ -302,7 +322,7 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 6))
         XCTAssertEqual(seconds("elapsed"),first)
         tap(app,"tab-review")
-        XCTAssertTrue(app.staticTexts["Review"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["回顾"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["已暂停"].exists)
         XCTAssertTrue(save.exists)
         screenshot("paused-review")
@@ -382,14 +402,49 @@ final class NexusUITests: XCTestCase {
         XCTAssertTrue(list.buttons["删除"].firstMatch.waitForExistence(timeout: 5))
         screenshot("recording-actions")
         tap(list,"删除")
-        XCTAssertTrue(list.buttons["删除录音及转录"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.buttons["移入回收"].firstMatch.waitForExistence(timeout: 5))
         screenshot("recording-confirm")
-        tap(list,"删除录音及转录")
+        tap(list,"移入回收")
         XCTAssertTrue(list.staticTexts["留下想法"].waitForExistence(timeout: 5))
         list.terminate()
         list.launch()
         XCTAssertTrue(list.staticTexts["留下想法"].waitForExistence(timeout: 5))
         XCTAssertFalse(card.exists)
+        tap(list, "tab-recycle")
+        XCTAssertTrue(list.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
+        tap(list, "restoreItem")
+        tap(list, "tab-record")
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        tap(list, "recordingCard")
+        let duration = list.staticTexts["savedDuration"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        XCTAssertEqual(duration.label.split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 }, finalSeconds)
+    }
+
+    @MainActor
+    func testLocalProfileAndWelcome() {
+        let app = launch()
+        tap(app, "newChat")
+        XCTAssertTrue(app.staticTexts["welcomePrompt"].waitForExistence(timeout: 5))
+        tap(app, "profile")
+        tap(app, "editProfile")
+        let field = app.textFields["profileName"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Nova\n")
+        tap(app, "saveProfile")
+        tapGlass(app, "closeProfile")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Nova"].waitForExistence(timeout: 5))
+        tap(app, "profile")
+        tap(app, "editProfile")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("2\n")
+        tap(app, "saveProfile")
+        tapGlass(app, "closeProfile")
+        XCTAssertTrue(app.staticTexts["Nova2"].waitForExistence(timeout: 5))
     }
 
     @MainActor

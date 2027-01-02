@@ -12,6 +12,7 @@ struct SearchEntry: Codable, Identifiable, Sendable {
     var failure: String?
     // Version 0.5.0 kept only the question for temporary results.
     var grounded: Bool?
+    var removedAt: Date? // Stored separately from the unmodified SQLite original.
 
     var canRetry: Bool {
         provider != nil && grounded != true && (failure != nil || answer == nil)
@@ -62,6 +63,10 @@ final class ConversationStore {
                     try run("UPDATE turns SET conversation=(SELECT uuid FROM session WHERE slot=1)")
                 }
             }
+            if try !run("PRAGMA table_info(turns)").contains(where: { $0[1] == "removed" }) {
+                try run("ALTER TABLE turns ADD COLUMN removed REAL")
+            }
+            try run("CREATE INDEX IF NOT EXISTS recycled ON turns(removed) WHERE removed IS NOT NULL")
             try run("CREATE INDEX IF NOT EXISTS byConversation ON turns(conversation, seq)")
             try run("CREATE INDEX IF NOT EXISTS salient ON turns(important, seq)")
             try run("CREATE TABLE IF NOT EXISTS terms (term TEXT, seq INTEGER, PRIMARY KEY(term,seq)) WITHOUT ROWID")
@@ -124,7 +129,7 @@ final class ConversationStore {
 
     func page(before id: UUID? = nil, count: Int) throws -> [SearchEntry] {
         let bound = try id.map { try sequence($0) } ?? String(Int64.max)
-        return try run("SELECT original,conversation FROM turns WHERE seq < ? ORDER BY seq DESC LIMIT ?", [bound, String(count)])
+        return try run("SELECT original,conversation FROM turns WHERE removed IS NULL AND seq < ? ORDER BY seq DESC LIMIT ?", [bound, String(count)])
             .map { row in
                 var entry = try Self.decode(row[0])
                 entry.session = row[1]
@@ -164,9 +169,31 @@ final class ConversationStore {
         }
     }
 
+    func recycled() throws -> [SearchEntry] {
+        // The bin only needs titles. Long answers stay on disk until restored.
+        try run("SELECT json_remove(original,'$.answer','$.failure'),conversation,removed FROM turns WHERE removed IS NOT NULL ORDER BY removed DESC")
+            .map { row in
+                var entry = try Self.decode(row[0])
+                entry.session = row[1]
+                entry.removedAt = Date(timeIntervalSince1970: Double(row[2]) ?? 0)
+                return entry
+            }
+    }
+
+    func setRemoved(_ id: UUID, at date: Date?) throws {
+        if let date {
+            try run("UPDATE turns SET removed=? WHERE id=? AND removed IS NULL",
+                    [String(date.timeIntervalSince1970), id.uuidString])
+        } else {
+            try run("UPDATE turns SET removed=NULL WHERE id=? AND removed IS NOT NULL", [id.uuidString])
+        }
+        guard sqlite3_changes(db) == 1 else { throw StoreError.missingTurn }
+    }
+
     func delete(_ id: UUID) throws {
-        let seq = try sequence(id)
         try transaction {
+            guard let seq = try run("SELECT seq FROM turns WHERE id=? AND removed IS NOT NULL",
+                                    [id.uuidString]).first?.first else { throw StoreError.missingTurn }
             try run("DELETE FROM terms WHERE seq=?", [seq])
             try run("DELETE FROM turns WHERE seq=?", [seq])
         }
@@ -177,10 +204,10 @@ final class ConversationStore {
         try run("BEGIN")
         defer { _ = try? run("ROLLBACK") }
         let before = try sequence(item.id)
-        guard let owner = try run("SELECT conversation FROM turns WHERE seq=?", [before]).first?.first else {
+        guard let owner = try run("SELECT conversation FROM turns WHERE removed IS NULL AND seq=?", [before]).first?.first else {
             throw StoreError.missingTurn
         }
-        let rows = try run("SELECT seq,original FROM turns WHERE conversation=? AND seq < ? ORDER BY seq DESC LIMIT 8", [owner, before])
+        let rows = try run("SELECT seq,original FROM turns WHERE removed IS NULL AND conversation=? AND seq < ? ORDER BY seq DESC LIMIT 8", [owner, before])
         var boundary = before
         var recent = ""
         for row in rows {
@@ -196,10 +223,10 @@ final class ConversationStore {
             boundary = row[0]
         }
         var memory = try run("""
-            SELECT seq,digest FROM turns WHERE conversation=? AND seq < ? AND important=1 ORDER BY seq DESC LIMIT 6
+            SELECT seq,digest FROM turns WHERE removed IS NULL AND conversation=? AND seq < ? AND important=1 ORDER BY seq DESC LIMIT 6
             """, [owner, boundary])
-        memory += try run("SELECT seq,digest FROM turns WHERE conversation=? AND seq < ? ORDER BY seq DESC LIMIT 10", [owner, boundary])
-        memory += try run("SELECT seq,digest FROM turns WHERE conversation=? AND seq < ? ORDER BY seq LIMIT 2", [owner, boundary])
+        memory += try run("SELECT seq,digest FROM turns WHERE removed IS NULL AND conversation=? AND seq < ? ORDER BY seq DESC LIMIT 10", [owner, boundary])
+        memory += try run("SELECT seq,digest FROM turns WHERE removed IS NULL AND conversation=? AND seq < ? ORDER BY seq LIMIT 2", [owner, boundary])
         var summary = ""
         var used = Set<String>()
         for row in memory where used.insert(row[0]).inserted {
@@ -214,7 +241,7 @@ final class ConversationStore {
             let slots = Array(repeating: "?", count: keys.count).joined(separator: ",")
             let hits = try run("""
                 SELECT seq,original FROM turns WHERE seq IN (
-                  SELECT terms.seq FROM terms JOIN turns USING(seq) WHERE conversation=? AND term IN (\(slots)) AND seq < ?
+                  SELECT terms.seq FROM terms JOIN turns USING(seq) WHERE removed IS NULL AND conversation=? AND term IN (\(slots)) AND seq < ?
                   GROUP BY seq ORDER BY COUNT(*) DESC,seq DESC LIMIT 3
                 ) ORDER BY seq
                 """, [owner] + keys + [boundary])

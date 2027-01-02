@@ -13,9 +13,9 @@ struct GlassSelection: View {
 
     var body: some View {
         lens
-            .frame(width: dragging && !reduceMotion ? 90 : 75,
-                   height: dragging && !reduceMotion ? 68 : 53)
-            .frame(width: 75, height: 53)
+            .frame(width: dragging && !reduceMotion ? 78 : 64,
+                   height: dragging && !reduceMotion ? 58 : 44)
+            .frame(width: 64, height: 44)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: dragging)
             .accessibilityHidden(true)
     }

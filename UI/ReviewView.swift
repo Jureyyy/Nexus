@@ -39,26 +39,12 @@ private struct RecordingShare: View {
     }
 }
 
-private struct ReviewShare: View {
-    let entry: SearchEntry
-    var compact = false
-
-    var body: some View {
-        let question = entry.question.isEmpty ? "[图片提问]" : entry.question
-        let answer = entry.answer ?? (entry.example ? entry.response : "")
-        ShareLink(item: "问：\(question)\n\n答：\(answer)") {
-            if compact { DetailIcon(symbol: "arrow.up.right.square") }
-            else { Label("分享问答", systemImage: "square.and.arrow.up") }
-        }
-        .accessibilityLabel("分享问答")
-        .accessibilityIdentifier("shareReview")
-    }
-}
-
 struct ReviewView: View {
     @Binding var mode: Mode
     @ObservedObject var audio: AudioStore
     @ObservedObject var history: SearchHistory
+    @State private var barWidth: CGFloat = 362
+    @State private var sharing: SearchEntry?
     @State private var selected: Clip?
     @State private var renaming: Clip?
     @State private var deleting: Clip?
@@ -70,7 +56,15 @@ struct ReviewView: View {
     private var recording: Bool { mode == .record }
     private var highlighted: Mode {
         guard let dragging else { return mode }
-        return dragging.x >= 37.5 ? .record : .review
+        return page(at: dragging.x + 38)
+    }
+
+    private func page(at x: CGFloat) -> Mode {
+        x < 64 ? .review : x < 116 ? .record : .recycle
+    }
+
+    private var selectionOffset: CGFloat {
+        mode == .review ? 0 : mode == .record ? 52 : 104
     }
 
     var body: some View {
@@ -84,7 +78,9 @@ struct ReviewView: View {
             }
             ScrollView {
                 Group {
-                    if recording { recordings } else { questions }
+                    if mode == .recycle { RecycleView(history: history, audio: audio) }
+                    else if recording { recordings }
+                    else { questions }
                 }.padding(.top, 38)
             }
             .scrollIndicators(.hidden)
@@ -92,7 +88,9 @@ struct ReviewView: View {
             .fadingTop()
         }
         .frame(maxWidth: .infinity,maxHeight: .infinity)
-        .overlay(alignment: .bottom) { bar.padding(.bottom, 20) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        .overlay(alignment: .bottom) { bar.padding(.bottom, mode == .review ? 22 : 17) }
+        .conversationShare($sharing)
         .sheet(item: $selected, onDismiss: { audio.stopPlayback() }) { clip in
             RecordingDetails(audio: audio, id: clip.id)
         }
@@ -100,24 +98,22 @@ struct ReviewView: View {
             SearchDetails(history: history, item: item)
         }
         .sheet(item: $renaming) { clip in RenameClip(audio: audio, clip: clip) }
-        .confirmationDialog("删除录音？", isPresented: Binding(
+        .confirmationDialog("将录音移入回收？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { clip in
-            Button("删除录音及转录", role: .destructive) { audio.delete(clip) }
+            Button("移入回收", role: .destructive) { audio.moveToRecycle(clip) }
             Button("取消", role: .cancel) {}
         } message: { clip in
-            Text("将永久删除「\(clip.title)」、转录文字和摘要。")
+            Text("可在回收中复原「\(clip.title)」、转录文字和摘要。")
         }
-        .confirmationDialog("删除这条回顾？", isPresented: Binding(
+        .confirmationDialog("将这条回顾移入回收？", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), titleVisibility: .visible, presenting: removing) { item in
-            Button("删除此条回顾", role: .destructive) { history.remove(item) }
+            Button("移入回收", role: .destructive) { history.remove(item) }
             Button("取消", role: .cancel) {}
         } message: { item in
             let title = item.question.isEmpty ? "图片提问" : String(item.question.prefix(48))
-            Text(history.chat.contains(where: { $0.id == item.id })
-                 ? "「\(title)」对应的聊天消息、记忆和本机附件也会删除。"
-                 : "将删除「\(title)」和本机附件。")
+            Text("「\(title)」及其附件将移入回收，复原前不会用于聊天上下文。")
         }
     }
 
@@ -144,19 +140,20 @@ struct ReviewView: View {
         ZStack(alignment: .trailing) {
             ZStack(alignment: .leading) {
                 GlassSelection(dragging: dragging != nil, reduceMotion: reduceMotion)
-                    .offset(x: 5 + (dragging?.x ?? (recording ? 75 : 0)), y: dragging?.y ?? 0)
+                    .offset(x: 6 + (dragging?.x ?? selectionOffset), y: dragging?.y ?? 0)
                     .animation(reduceMotion || dragging != nil ? nil : .spring(duration: 0.32, bounce: 0.2),value: dragging)
                 HStack(spacing: 0) {
                     tab(.review, "回顾", "ReviewBlack")
                     tab(.record, "记录", "FeatherBlack")
-                }.padding(5)
+                    tab(.recycle, "回收", "")
+                }.padding(.horizontal, 12).padding(.vertical, 4)
             }
             .contentShape(Capsule())
             .navigationGlass()
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .updating($dragging) { value, offset, _ in
-                    let x = value.location.x - 42.5
-                    let edge = min(75, max(0, x))
+                    let x = value.location.x - 38
+                    let edge = min(104, max(0, x))
                     let extra = x - edge
                     let dy = value.translation.height
                     // The shell stays fixed. Resistance only starts past the tab centers.
@@ -164,17 +161,21 @@ struct ReviewView: View {
                                      y: reduceMotion ? 0 : dy * 14 / (22 + abs(dy)))
                 }.onEnded { value in
                     guard abs(value.translation.height) < 44 || abs(value.translation.width) > abs(value.translation.height) else { return }
-                    mode = value.location.x >= 80 ? .record : .review
+                    mode = page(at: value.location.x)
                 })
+            .padding(.trailing, mode == .review ? 0 : max(0, 318 - barWidth))
             .frame(maxWidth: .infinity)
-            if recording {
-                Button { audio.toggle() } label: {
+            if mode != .review {
+                Button {
+                    if mode == .recycle { mode = .record }
+                    audio.toggle()
+                } label: {
                     Group {
                         if audio.active {
                             Image(systemName: audio.paused ? "play.fill" : "pause.fill").foregroundStyle(.primary)
                         } else if audio.busy { ProgressView() }
                         else { Glyph("Record") }
-                    }.frame(width: 63,height: 63).contentShape(Circle()).panel(32)
+                    }.frame(width: 63,height: 63).panel(32).contentShape(Circle())
                 }.disabled(audio.busy || audio.saving)
                     .accessibilityLabel(audio.active ? (audio.paused ? "继续录音" : "暂停录音") : "开始录音")
                     .accessibilityIdentifier("recordToggle")
@@ -183,12 +184,17 @@ struct ReviewView: View {
     }
 
     private func tab(_ page: Mode,_ label: String,_ icon: String) -> some View {
-        VStack(spacing: 2) {
-            Image(icon).renderingMode(.template).frame(height: 29)
-            Text(label).font(.system(size: 10,weight: page == highlighted ? .semibold : .regular))
-        }.frame(width: 75,height: 53)
-            .foregroundStyle(.primary)
-            .opacity(page == highlighted ? 1 : 0.63)
+        Group {
+            if page == .recycle {
+                Image(systemName: "arrow.counterclockwise").font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(highlighted == page ? Color(red: 0.27,green: 0.82,blue: 0.94) : .primary)
+            } else if highlighted == .review && page == .review {
+                Image("ReviewPink").resizable().scaledToFit().frame(width: 25, height: 22)
+            } else {
+                Image(icon).renderingMode(.template).resizable().scaledToFit().frame(width: 23,height: 21)
+                    .foregroundStyle(highlighted == page ? Color(red: 0.27,green: 0.82,blue: 0.94) : .primary)
+            }
+        }.frame(width: 52,height: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityAddTraits(page == mode ? [.isButton, .isSelected] : .isButton)
@@ -230,7 +236,7 @@ struct ReviewView: View {
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 30, style: .continuous))
                 .contextMenu {
                     if history.pending != item.id && (item.answer != nil || item.example) {
-                        ReviewShare(entry: item)
+                        Button("分享问答", systemImage: "square.and.arrow.up") { sharing = item }
                     }
                     Button("删除", systemImage: "trash", role: .destructive) { removing = item }
                 }
@@ -305,7 +311,7 @@ struct ReviewView: View {
     }
 }
 
-private struct DetailIcon: View {
+struct DetailIcon: View {
     let symbol: String
     var destructive = false
     var body: some View {
@@ -403,8 +409,8 @@ private struct RecordingDetails: View {
             .presentationCornerRadius(48)
             .presentationDragIndicator(.visible)
             .sheet(isPresented: $renaming) { RenameClip(audio: audio,clip: item) }
-            .confirmationDialog("删除本机录音及转录？",isPresented: $confirm) {
-                Button("删除录音及转录",role: .destructive) { if audio.delete(item) { dismiss() } }
+            .confirmationDialog("将录音、转录和摘要移入回收？",isPresented: $confirm) {
+                Button("移入回收",role: .destructive) { if audio.moveToRecycle(item) { dismiss() } }
             }
         }
     }
@@ -511,6 +517,7 @@ private struct RenameClip: View {
 struct SearchDetails: View {
     @ObservedObject var history: SearchHistory
     let item: SearchEntry
+    @State private var sharing: SearchEntry?
     @State private var confirm = false
     @Environment(\.dismiss) private var dismiss
     private var current: SearchEntry { history.entries.first { $0.id == item.id } ?? item }
@@ -526,7 +533,8 @@ struct SearchDetails: View {
             if item.provider != nil || item.example { modelBadge }
         }, share: {
             if history.pending != item.id && (current.answer != nil || current.example) {
-                ReviewShare(entry: current, compact: true)
+                Button { sharing = current } label: { DetailIcon(symbol: "arrow.up.right.square") }
+                    .accessibilityLabel("分享问答").accessibilityIdentifier("shareReview")
             }
         })
     }
@@ -592,8 +600,9 @@ struct SearchDetails: View {
         .presentationCornerRadius(48)
         .presentationDragIndicator(.visible)
         .accessibilityAction(.escape) { dismiss() }
-        .confirmationDialog("删除这条回顾和本机附件？",isPresented: $confirm) {
-            Button("删除",role: .destructive) { history.remove(item); dismiss() }
+        .conversationShare($sharing, detail: true)
+        .confirmationDialog("将这条回顾和附件移入回收？",isPresented: $confirm) {
+            Button("移入回收",role: .destructive) { if history.remove(item) { dismiss() } }
         }
     }
 

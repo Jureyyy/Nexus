@@ -10,6 +10,11 @@ enum Gemini {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
     }()
+    static func redactCredential(_ text: String) -> String {
+        guard let key else { return text }
+        return text.replacingOccurrences(of: key, with: "[已隐藏]")
+    }
+
     static let model = "gemini-helium"
     static var configured: Bool {
         #if DEBUG && targetEnvironment(simulator)

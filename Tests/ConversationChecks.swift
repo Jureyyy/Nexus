@@ -36,7 +36,27 @@ struct ConversationChecks {
         precondition(page.first?.id == query.id && older.first?.id == turns[120].id)
         let all = try reopened.page(count: 500)
         precondition(all.count == 151 && all.last?.answer == turns.first?.answer)
+        // Recycle must hide all three memory paths without changing the original or session.
+        for n in [2, 19, 149] { try store.setRemoved(turns[n].id, at: Date()) }
+        let afterRestart = try ConversationStore(url: url, reading: true)
+        let hidden = try afterRestart.context(for: query)
+        precondition(!hidden.contains("靛蓝色") && !hidden.contains("WAVE-987") && !hidden.contains("第149项"))
+        let trash = try afterRestart.recycled()
+        precondition(trash.count == 3 && trash.allSatisfy { $0.removedAt != nil && $0.session == session })
+        let visible = try afterRestart.page(count: 500)
+        precondition(visible.count == 148 && !visible.contains { $0.id == turns[19].id })
+        do {
+            try store.delete(query.id)
+            preconditionFailure("Cannot purge an active turn")
+        } catch ConversationStore.StoreError.missingTurn {}
+        for n in [2, 19, 149] { try store.setRemoved(turns[n].id, at: nil) }
+        let recovered = try afterRestart.page(count: 500)
+        let restoredContext = try afterRestart.context(for: query)
+        precondition(recovered.map(\.id) == all.map(\.id) && restoredContext == context)
+        try store.setRemoved(turns[19].id, at: Date())
         try store.delete(turns[19].id)
+        let purged = try afterRestart.recycled()
+        precondition(purged.isEmpty)
         let deleted = try reopened.context(for: query)
         precondition(!deleted.contains("WAVE-987"))
         var long = SearchEntry(id: UUID(), date: Date(), question: "长消息", hasPhoto: false)
