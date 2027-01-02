@@ -31,16 +31,27 @@ struct ShareContent: Identifiable {
     }
 }
 
+private struct ShareOrigins: PreferenceKey {
+    static var defaultValue: [UUID: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [UUID: Anchor<CGRect>], nextValue: () -> [UUID: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, latest in latest }
+    }
+}
+
 extension View {
-    func conversationShare(_ entry: Binding<SearchEntry?>, answerOnly: Bool = false, detail: Bool = false) -> some View {
-        modifier(ShareChoice(entry: entry, answerOnly: answerOnly, detail: detail))
+    func shareOrigin(_ id: UUID) -> some View {
+        anchorPreference(key: ShareOrigins.self, value: .bounds) { [id: $0] }
+    }
+
+    func conversationShare(_ entry: Binding<SearchEntry?>, answerOnly: Bool = false) -> some View {
+        modifier(ShareChoice(entry: entry, answerOnly: answerOnly))
     }
 }
 
 private struct ShareChoice: ViewModifier {
     @Binding var entry: SearchEntry?
     let answerOnly: Bool
-    let detail: Bool
+    @State private var promptHeight: CGFloat = 108
     @State private var preview: ShareContent?
     @State private var plain: ShareContent?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -48,34 +59,45 @@ private struct ShareChoice: ViewModifier {
     func body(content: Content) -> some View {
         content
             .accessibilityHidden(entry != nil)
-            .overlay(alignment: .top) {
-                if let entry {
-                    Color.clear.contentShape(Rectangle()).onTapGesture { self.entry = nil }
-                    VStack(spacing: 14) {
-                        Text("要创建Nexus分享卡片吗？").font(.system(size: 17, weight: .medium))
-                        HStack(spacing: 10) {
-                            Button {
-                                plain = ShareContent(entry, profile: ProfileData())
-                                self.entry = nil
-                            } label: {
-                                Text("取消").frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(.background, in: Capsule()).contentShape(Rectangle())
-                            }.accessibilityIdentifier("plainShare")
-                            Button {
-                                preview = ShareContent(entry, profile: LocalProfile.shared.data)
-                                self.entry = nil
-                            } label: {
-                                Text("好").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(Palette.pink, in: Capsule()).contentShape(Rectangle())
-                            }.accessibilityIdentifier("makeCard")
-                        }.font(.system(size: 15, weight: .medium)).buttonStyle(.plain)
+            .overlayPreferenceValue(ShareOrigins.self) { origins in
+                if let entry, let origin = origins[entry.id] {
+                    GeometryReader { proxy in
+                        let rect = proxy[origin]
+                        let width = min(290, max(0, proxy.size.width - 16))
+                        let x = min(max(8, rect.midX - width / 2), max(8, proxy.size.width - width - 8))
+                        let below = rect.maxY + 8
+                        let fits = below + promptHeight <= proxy.size.height - (answerOnly ? 100 : 16)
+                        let y = fits ? below : max(8, rect.minY - promptHeight - 8)
+                        ZStack(alignment: .topLeading) {
+                            Color.clear.contentShape(Rectangle()).onTapGesture { self.entry = nil }
+                            VStack(spacing: 14) {
+                                Text("要创建Nexus分享卡片吗？").font(.system(size: 17, weight: .medium))
+                                HStack(spacing: 10) {
+                                    Button {
+                                        plain = ShareContent(entry, profile: ProfileData())
+                                        self.entry = nil
+                                    } label: {
+                                        Text("取消").frame(maxWidth: .infinity, minHeight: 40)
+                                            .background(.background, in: Capsule()).contentShape(Rectangle())
+                                    }.accessibilityIdentifier("plainShare")
+                                    Button {
+                                        preview = ShareContent(entry, profile: LocalProfile.shared.data)
+                                        self.entry = nil
+                                    } label: {
+                                        Text("好").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 40)
+                                            .background(Palette.pink, in: Capsule()).contentShape(Rectangle())
+                                    }.accessibilityIdentifier("makeCard")
+                                }.font(.system(size: 15, weight: .medium)).buttonStyle(.plain)
+                            }
+                            .padding(12).padding(.top, 8).frame(maxWidth: 290)
+                            .panel(26, interactive: false)
+                            .accessibilityAction(.escape) { self.entry = nil }
+                            .frame(width: width).fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { promptHeight = $0 }
+                            .offset(x: x, y: y)
+                        }
                     }
-                    .padding(12).padding(.top, 8).frame(maxWidth: 290)
-                    .panel(26, interactive: false)
-                    .accessibilityAction(.escape) { self.entry = nil }
-                    .frame(maxWidth: .infinity, alignment: detail ? .trailing : .center)
-                    .padding(.top, detail ? 77 : 16).padding(.trailing, detail ? 16 : 0)
-                    .transition(.scale(scale: 0.92, anchor: .top).combined(with: .opacity))
+                    .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: entry?.id)

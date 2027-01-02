@@ -55,7 +55,7 @@ struct ChatView: View {
                 }.padding(.horizontal,10)
             }
             if history.local {
-                Text(LocalAI.reason ?? (history.recording ? "录音追问 · 仅在本机处理" : "仅在本机处理"))
+                Text(LocalAI.reason ?? "仅在本机处理")
                     .font(.caption2).foregroundStyle(.secondary)
             } else if Gemini.configured && history.attachment == nil && history.currentMessages.isEmpty {
                 Text("Gemini 将处理本次消息及相关会话文字").font(.caption2).foregroundStyle(.secondary)
@@ -99,19 +99,21 @@ struct ChatView: View {
                 }
                 if history.pending != item.id && (item.example || item.answer != nil) {
                     HStack(spacing: 0) {
-                        Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
+                        if !history.recording {
+                            Button { draft = item.question; editing = true } label: { Glyph("Retry").frame(width: 34,height: 38) }.accessibilityLabel("重新编辑")
+                        }
                         Button {
                             UIPasteboard.general.string = item.response
                             copied = item.id
                         } label: { Glyph("Copy").frame(width: 34,height: 38) }.accessibilityLabel("复制")
                         Button { editing = false; sharing = item } label: {
                             Glyph("Share").frame(width: 34,height: 38).contentShape(Rectangle())
-                        }.accessibilityLabel("分享").accessibilityIdentifier("shareAnswer")
+                        }.accessibilityLabel("分享").accessibilityIdentifier("shareAnswer").shareOrigin(item.id)
                         Spacer(minLength: 0)
                         Text(copied == item.id ? "已复制" : item.example ? "本地示例" : item.provider == LocalAI.id ? LocalAI.label : "Gemini").font(.caption)
                     }.padding(.leading,-8).opacity(0.43)
                 }
-                if item.canRetry && history.pending == nil && (history.local || Gemini.configured) {
+                if !history.recording && item.canRetry && history.pending == nil && (history.local || Gemini.configured) {
                     Button("重试") { history.ask(item) }.actionGlass()
                 }
             }
@@ -203,7 +205,13 @@ struct ChatView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    composer
+                    Group {
+                        if history.recording {
+                            Text("历史录音对话仅供查看，请新建对话。").font(.footnote).padding()
+                        } else {
+                            composer
+                        }
+                    }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                         .padding(.bottom, bottomInset)
                 }

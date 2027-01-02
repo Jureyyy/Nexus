@@ -67,17 +67,7 @@ final class SearchHistory: ObservableObject {
         } catch { self.error = "无法加载本机对话。" }
     }
 
-    private func source(_ owner: String, question: String) throws -> String {
-        if owner.hasPrefix("audio-") {
-            guard let id = UUID(uuidString: String(owner.dropFirst(6))) else { throw CocoaError(.fileReadUnknown) }
-            let file = URL.applicationSupportDirectory.appending(path: "LocalRecordings/" + id.uuidString + ".json")
-            let clip = try JSONDecoder().decode(Clip.self, from: Data(contentsOf: file))
-            guard clip.removedAt == nil else { throw CocoaError(.fileReadUnknown) }
-            let keys = ConversationMemory.terms(question)
-            let best = LocalAI.chunks(clip.transcript, budget: 550).map { ($0, ConversationMemory.terms($0).intersection(keys).count) }
-                .max { $0.1 < $1.1 }?.0 ?? ""
-            return ConversationMemory.edges(clip.summary, limit: 600) + "\n" + best
-        }
+    private func source(_ owner: String) -> String {
         if let old = legacy.first(where: { "legacy-" + $0.id.uuidString == owner }) {
             return ConversationMemory.edges(ConversationMemory.exchange(old), limit: 900)
         }
@@ -157,6 +147,7 @@ final class SearchHistory: ObservableObject {
     }
 
     func submit(_ question: String) -> SearchEntry? {
+        guard !recording else { return nil }
         guard let store else { error = "无法打开本地回顾。"; return nil }
         guard pending == nil else { return nil }
         if local, let reason = LocalAI.reason { error = reason; return nil }
@@ -185,7 +176,8 @@ final class SearchHistory: ObservableObject {
     func ask(_ item: SearchEntry) {
         guard pending == nil, item.canRetry else { return }
         let owner = item.session ?? "legacy-" + item.id.uuidString
-        let device = owner.hasPrefix("audio-") || UserDefaults.standard.bool(forKey: localKey(owner))
+        guard !owner.hasPrefix("audio-") else { return }
+        let device = UserDefaults.standard.bool(forKey: localKey(owner))
         guard device || Gemini.configured else { return }
         if device && item.hasPhoto { error = "本机模型仅支持文字。"; return }
         let isChat = item.session != nil
@@ -205,7 +197,7 @@ final class SearchHistory: ObservableObject {
                     }.value
                 }
                 try Task.checkCancellation()
-                let extra = isChat ? try source(owner, question: item.question) : ""
+                let extra = isChat ? source(owner) : ""
                 let text: String
                 if device {
                     guard #available(iOS 26, *), LocalAI.reason == nil else { throw CocoaError(.featureUnsupported) }
@@ -228,7 +220,7 @@ final class SearchHistory: ObservableObject {
             } catch {
                 if !partial.isEmpty { updated.answer = partial }
                 if Task.isCancelled { updated.failure = "已停止生成。" }
-                else if device { updated.failure = LocalAI.reason ?? "本机处理未完成，请检查录音是否已移入回收，或缩短问题后重试。" }
+                else if device { updated.failure = LocalAI.reason ?? "本机处理未完成，请缩短问题后重试。" }
                 else if let failure = error as? Gemini.Failure { updated.failure = failure.message }
                 else if let network = error as? URLError, network.code == .timedOut { updated.failure = "请求超时，请重试。" }
                 else { updated.failure = "请求失败，请检查网络或所选照片后重试。" }

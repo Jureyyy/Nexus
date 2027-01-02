@@ -49,8 +49,16 @@ final class NexusUITests: XCTestCase {
         app.terminate()
         app.launch()
         tap(app, recording ? "recordingCard" : "questionCard")
+        let source = app.buttons[recording ? "shareRecording" : "shareReview"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        let sourceBottom = source.frame.maxY
+        if recording { XCTAssertFalse(app.buttons["本机追问"].exists) }
         tapGlass(app, recording ? "shareRecording" : "shareReview")
         if !recording {
+            let choice = app.buttons["makeCard"].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            XCTAssertGreaterThan(choice.frame.minY, sourceBottom)
+            XCTAssertLessThan(choice.frame.minY, sourceBottom + 120)
             tap(app, "makeCard")
             XCTAssertTrue(app.buttons["存到相册"].waitForExistence(timeout: 8))
             screenshot("card-image")
@@ -87,6 +95,14 @@ final class NexusUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["webMode"].firstMatch.exists)
         tap(app, "发送")
         XCTAssertTrue(answer(app, "Orchid 806").waitForExistence(timeout: 6))
+        let share = app.buttons["shareAnswer"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 6))
+        let origin = share.frame
+        share.tap()
+        let prompt = app.buttons["makeCard"].firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertLessThan(abs(prompt.frame.midY - origin.midY), 135)
+        screenshot("anchored-answer-share")
         app.terminate()
         app.launchArguments = ["-mode","search","-draft","Follow up"]
         app.launch()

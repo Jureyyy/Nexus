@@ -92,7 +92,7 @@ struct ReviewView: View {
         .overlay(alignment: .bottom) { bar.padding(.bottom, mode == .review ? 22 : 17) }
         .conversationShare($sharing)
         .sheet(item: $selected, onDismiss: { audio.stopPlayback() }) { clip in
-            RecordingDetails(audio: audio, id: clip.id, history: history)
+            RecordingDetails(audio: audio, id: clip.id)
         }
         .sheet(item: $entry) { item in
             SearchDetails(history: history, item: item)
@@ -232,7 +232,7 @@ struct ReviewView: View {
                     }.frame(maxWidth: .infinity,alignment: .leading)
                         .background(Color(uiColor: .secondarySystemGroupedBackground))
                         .clipShape(.rect(cornerRadius: 30)).contentShape(Rectangle())
-                }.accessibilityIdentifier("questionCard")
+                }.accessibilityIdentifier("questionCard").shareOrigin(item.id)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 30, style: .continuous))
                 .contextMenu {
                     if history.pending != item.id && (item.answer != nil || item.example) {
@@ -370,7 +370,8 @@ private struct DetailDate: View {
 private struct RecordingDetails: View {
     @ObservedObject var audio: AudioStore
     let id: UUID
-    @ObservedObject var history: SearchHistory
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var modelReason = LocalAI.reason
     @State private var editor = false
     @State private var draft = ""
     @Environment(\.dismiss) private var dismiss
@@ -466,10 +467,18 @@ private struct RecordingDetails: View {
                     }
                 }
             }
-            if let reason = LocalAI.reason { Text(reason).font(.footnote).foregroundStyle(.secondary) }
-            if !item.transcript.isEmpty || !item.summary.isEmpty {
-                ContinueButton(title: "本机追问") { history.resume("audio-" + item.id.uuidString) }
-                    .disabled(history.pending != nil)
+            if let reason = modelReason {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(reason)
+                    DisclosureGroup("中国大陆使用条件") {
+                        Text(LocalAI.mainlandHelp).padding(.top, 4)
+                    }
+                    Button("重新检测") { modelReason = LocalAI.reason }
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { modelReason = LocalAI.reason }
+                }
             }
             if audio.processingID != id && item.status != "已在本机处理" {
                 Text(item.status).foregroundStyle(.secondary)
@@ -503,10 +512,10 @@ private struct RecordingDetails: View {
         }
         .overlay(alignment: .trailing) {
             Menu {
-                if let reason = LocalAI.reason { Text(reason) }
+                if let reason = modelReason { Text(reason) }
                 ForEach(NoteMode.allCases, id: \.self) { mode in
                     Button(mode.rawValue) { audio.process(item, mode: mode) { reprocessResult = $0 } }
-                        .disabled(LocalAI.reason != nil || audio.busy || audio.active)
+                        .disabled(modelReason != nil || audio.busy || audio.active)
                 }
             } label: {
                 Image(systemName: "list.bullet").font(.system(size: 22, weight: .medium))
@@ -593,7 +602,7 @@ struct SearchDetails: View {
         }, share: {
             if history.pending != item.id && (current.answer != nil || current.example) {
                 Button { sharing = current } label: { DetailIcon(symbol: "arrow.up.right.square") }
-                    .accessibilityLabel("分享问答").accessibilityIdentifier("shareReview")
+                    .accessibilityLabel("分享问答").accessibilityIdentifier("shareReview").shareOrigin(item.id)
             }
         })
     }
@@ -626,13 +635,15 @@ struct SearchDetails: View {
                         if let failure = current.failure, current.answer != nil {
                             Text(failure).font(.caption).foregroundStyle(.secondary)
                         }
-                        if current.canRetry && (current.provider == LocalAI.id || Gemini.configured) {
+                        if current.session?.hasPrefix("audio-") != true && current.canRetry && (current.provider == LocalAI.id || Gemini.configured) {
                             Button("重试") { history.ask(current) }.disabled(history.pending != nil)
                         }
                     }
-                    ContinueButton(title: "继续对话") {
-                        history.resume(item.session ?? "legacy-" + item.id.uuidString)
-                    }.disabled(history.pending != nil)
+                    if item.session?.hasPrefix("audio-") != true {
+                        ContinueButton(title: "继续对话") {
+                            history.resume(item.session ?? "legacy-" + item.id.uuidString)
+                        }.disabled(history.pending != nil)
+                    }
                 }
                 .font(.system(size: 18))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -661,7 +672,7 @@ struct SearchDetails: View {
         .presentationCornerRadius(48)
         .presentationDragIndicator(.visible)
         .accessibilityAction(.escape) { dismiss() }
-        .conversationShare($sharing, detail: true)
+        .conversationShare($sharing)
         .confirmationDialog("将这条回顾和附件移入回收？",isPresented: $confirm) {
             Button("移入回收",role: .destructive) { if history.remove(item) { dismiss() } }
         }

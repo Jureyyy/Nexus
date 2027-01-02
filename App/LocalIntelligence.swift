@@ -92,13 +92,14 @@ struct SpeechMoment: Codable, Sendable {
 enum LocalAI {
     static let id = "apple-on-device"
     static let label = "Apple 本机"
+    static let mainlandHelp = "中国大陆的 Apple 智能核心功能需要兼容机型和 iOS 27.3 或更高版本。请将设备与 Siri 语言设为一致的简体中文或英语，并预留 7 GB 空间。Nexus 还需系统向应用提供端侧模型。"
     static var reason: String? {
         guard #available(iOS 26, *) else { return "本机模型需要 iOS 26 或更高版本。" }
         switch SystemLanguageModel.default.availability {
         case .available: return nil
-        case .unavailable(.deviceNotEligible): return "此设备不支持 Apple 智能。"
-        case .unavailable(.appleIntelligenceNotEnabled): return "请在系统设置中启用 Apple 智能。"
-        case .unavailable(.modelNotReady): return "设备端模型尚未就绪，请等待系统下载完成。"
+        case .unavailable(.deviceNotEligible): return "系统判定此设备暂不符合端侧模型使用条件，请检查机型和系统版本。"
+        case .unavailable(.appleIntelligenceNotEnabled): return "Apple 智能未开启，请检查「设置」中的「Apple 智能与 Siri」。"
+        case .unavailable(.modelNotReady): return "设备端模型尚未就绪，请连接无线局域网和电源，等待模型下载完成。"
         default: return "系统暂未提供本机模型，请检查语言、地区和系统限制。"
         }
     }
