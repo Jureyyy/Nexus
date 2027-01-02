@@ -17,12 +17,12 @@ final class ArchivedMessage {
 
     init(_ item: SearchEntry, sequence: Int, payload: Data) {
         key = item.id.uuidString
-        conversation = item.session ?? "legacy-" + key
+        conversation = item.session ?? "legacy-" + item.id.uuidString
         title = String(item.question.prefix(60))
         model = item.provider ?? "Nexus mini"
         created = item.date
         updated = item.updatedAt ?? item.date
-        attachment = item.hasPhoto ? key + ".jpg" : nil
+        attachment = item.hasPhoto ? item.id.uuidString + ".jpg" : nil
         removed = item.removedAt
         self.sequence = sequence
         self.payload = payload
