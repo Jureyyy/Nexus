@@ -4,13 +4,14 @@ import SQLite3
 struct SearchEntry: Codable, Identifiable, Sendable {
     let id: UUID
     let date: Date
-    let question: String
+    var question: String
     let hasPhoto: Bool
     var session: String?
     var provider: String?
     var answer: String?
     var failure: String?
     // Version 0.5.0 kept only the question for temporary results.
+    var updatedAt: Date?
     var grounded: Bool?
     var removedAt: Date? // Stored separately from the unmodified SQLite original.
 
@@ -71,15 +72,54 @@ final class ConversationStore {
             try run("CREATE INDEX IF NOT EXISTS salient ON turns(important, seq)")
             try run("CREATE TABLE IF NOT EXISTS terms (term TEXT, seq INTEGER, PRIMARY KEY(term,seq)) WITHOUT ROWID")
             try run("CREATE INDEX IF NOT EXISTS byTurn ON terms(seq)")
+            if try run("SELECT name FROM sqlite_master WHERE name='archiveQueue'").isEmpty {
+                try transaction {
+                    try run("CREATE TABLE archiveQueue (id TEXT PRIMARY KEY)")
+                    try run("INSERT INTO archiveQueue SELECT id FROM turns")
+                    for op in ["INSERT", "UPDATE", "DELETE"] {
+                        let source = op == "DELETE" ? "OLD" : "NEW"
+                        try run("CREATE TRIGGER sync\(op) AFTER \(op) ON turns BEGIN INSERT INTO archiveQueue VALUES (\(source).id) ON CONFLICT DO NOTHING; END")
+                    }
+                }
+            }
         }
         guard let id = try run("SELECT uuid FROM session WHERE slot=1").first?.first else { throw StoreError.database }
         sessionID = id
     }
 
     func newSession() throws {
-        let next = UUID().uuidString
+        try activate(UUID().uuidString)
+    }
+
+    func activate(_ next: String) throws {
         try run("UPDATE session SET uuid=? WHERE slot=1", [next])
         sessionID = next
+    }
+
+    func syncArchive(write: (String,SearchEntry?,Int) throws -> Void, commit: () throws -> Void) throws {
+        while true {
+            let batch = try run("SELECT q.id,t.seq,t.original,t.conversation,t.removed FROM archiveQueue q LEFT JOIN turns t ON q.id=t.id LIMIT 100")
+            if batch.isEmpty { return }
+            for row in batch {
+                var entry = try row[2].isEmpty ? nil : Self.decode(row[2])
+                entry?.session = row[3]
+                if let date = Double(row[4]) { entry?.removedAt = Date(timeIntervalSince1970: date) }
+                try write(row[0], entry, Int(row[1]) ?? 0)
+            }
+            try commit()
+            try transaction {
+                for row in batch { try run("DELETE FROM archiveQueue WHERE id=?", [row[0]]) }
+            }
+        }
+    }
+
+    func recent(_ owner: String, before: UUID? = nil, limit: Int) throws -> [SearchEntry] {
+        let bound = try before.map { try sequence($0) } ?? String(Int64.max)
+        return try run("SELECT original FROM turns WHERE conversation=? AND seq < ? AND removed IS NULL ORDER BY seq DESC LIMIT ?", [owner,bound,String(limit)]).map {
+            var entry = try Self.decode($0[0])
+            entry.session = owner
+            return entry
+        }
     }
 
     deinit { sqlite3_close(db) }

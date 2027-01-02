@@ -131,6 +131,11 @@ final class NexusUITests: XCTestCase {
         tap(app,"tab-review")
         XCTAssertTrue(cards.element(boundBy: 1).waitForExistence(timeout: 5))
         XCTAssertEqual(cards.count, 2)
+        tap(app, "questionCard")
+        tap(app, "continueChat")
+        XCTAssertTrue(app.staticTexts["First turn"].waitForExistence(timeout: 8))
+        XCTAssertTrue(answer(app, "Context restored").waitForExistence(timeout: 6))
+        screenshot("resumed-session")
     }
 
     @MainActor
@@ -389,6 +394,7 @@ final class NexusUITests: XCTestCase {
         let reopened = launch("record")
         tap(reopened,"recordingCard")
         XCTAssertTrue(reopened.staticTexts[savedName ?? ""].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.buttons["summaryMenu"].waitForExistence(timeout: 5))
         tapGlass(reopened, "reprocess")
         XCTAssertTrue(reopened.staticTexts["processingFeedback"].waitForExistence(timeout: 4))
         screenshot("reprocess-feedback")

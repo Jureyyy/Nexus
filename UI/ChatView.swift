@@ -47,14 +47,17 @@ struct ChatView: View {
                         Image(uiImage: image).resizable().scaledToFill()
                             .frame(width: 74,height: 74).clipShape(.rect(cornerRadius: 16))
                     }.accessibilityLabel("预览待发送照片")
-                    Text(Gemini.configured ? "发送时交给 Gemini 处理" : "仅保存在本机").font(.caption).foregroundStyle(.secondary)
+                    Text(!history.local && Gemini.configured ? "发送时交给 Gemini 处理" : "仅保存在本机").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button { history.attachment = nil } label: {
                         Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44,height: 44)
                     }.accessibilityLabel("移除照片")
                 }.padding(.horizontal,10)
             }
-            if Gemini.configured && history.attachment == nil && history.chat.first?.session != history.activeSession {
+            if history.local {
+                Text(LocalAI.reason ?? (history.recording ? "录音追问 · 仅在本机处理" : "仅在本机处理"))
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else if Gemini.configured && history.attachment == nil && history.currentMessages.isEmpty {
                 Text("Gemini 将处理本次消息及相关会话文字").font(.caption2).foregroundStyle(.secondary)
             }
             HStack(spacing: 5) {
@@ -63,7 +66,7 @@ struct ChatView: View {
                     .accessibilityIdentifier("draft")
                 PhotosPicker(selection: $selected, matching: .images) {
                     Glyph("Add").frame(width: 42,height: 42).circleGlass()
-                }.accessibilityLabel("选择照片").accessibilityIdentifier("addPhoto").disabled(loading)
+                }.accessibilityLabel("选择照片").accessibilityIdentifier("addPhoto").disabled(loading || history.local)
                 if history.pending != nil {
                     Button { history.cancel() } label: {
                         Image(systemName: "stop.fill").frame(width: 42,height: 42).circleGlass()
@@ -105,10 +108,10 @@ struct ChatView: View {
                             Glyph("Share").frame(width: 34,height: 38).contentShape(Rectangle())
                         }.accessibilityLabel("分享").accessibilityIdentifier("shareAnswer")
                         Spacer(minLength: 0)
-                        Text(copied == item.id ? "已复制" : item.example ? "本地示例" : "Gemini").font(.caption)
+                        Text(copied == item.id ? "已复制" : item.example ? "本地示例" : item.provider == LocalAI.id ? LocalAI.label : "Gemini").font(.caption)
                     }.padding(.leading,-8).opacity(0.43)
                 }
-                if item.canRetry && history.pending == nil && Gemini.configured {
+                if item.canRetry && history.pending == nil && (history.local || Gemini.configured) {
                     Button("重试") { history.ask(item) }.actionGlass()
                 }
             }
@@ -147,8 +150,8 @@ struct ChatView: View {
                 if history.hasCurrentOlder {
                     Button("加载更早的消息") {
                         following = false
-                        let anchor = history.chat.last?.id
-                        history.loadOlder()
+                        let anchor = history.currentMessages.last?.id
+                        history.moreMessages()
                         if let anchor {
                             DispatchQueue.main.async { reader.scrollTo(anchor, anchor: .top) }
                         }
@@ -180,9 +183,9 @@ struct ChatView: View {
             if drag.translation.height < -10 && atEnd { following = true }
         })
         .onAppear { if messages.count > 1 { scrollToEnd(reader) } }
-        .onChange(of: history.chat.first?.id) { _, _ in scrollToEnd(reader) }
+        .onChange(of: history.currentMessages.first?.id) { _, _ in scrollToEnd(reader) }
         .onChange(of: history.partial) { _, _ in
-            if following && (history.pending == nil || history.pending == history.chat.first?.id) {
+            if following && (history.pending == nil || history.pending == history.currentMessages.first?.id) {
                 scrollToEnd(reader)
             }
         }

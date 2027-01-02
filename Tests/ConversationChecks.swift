@@ -89,6 +89,17 @@ struct ConversationChecks {
         precondition(review.first?.session == fresh.sessionID && review.last?.session == session)
         let retry = try fresh.context(for: query)
         precondition(retry.contains("靛蓝色"))
+        try store.activate(session)
+        let resumed = try ConversationStore(url: url, reading: true)
+        precondition(resumed.sessionID == session)
+        let continued = SearchEntry(id: UUID(), date: .now, question: "继续原对话", hasPhoto: false)
+        try store.save(continued)
+        let tail = try resumed.recent(session, limit: 3)
+        precondition(tail.first?.id == continued.id && !tail.contains { $0.id == ordinary.id })
+        var synced = Set<String>()
+        try store.syncArchive(write: { id, _, _ in synced.insert(id) }, commit: {})
+        precondition(synced.contains(continued.id.uuidString))
+        try store.syncArchive(write: { _, _, _ in preconditionFailure("Duplicate sync") }, commit: {})
         print("Conversation checks passed: session, paging, retrieval, deletion, summary, isolation, large messages")
     }
 }

@@ -30,7 +30,9 @@ struct NexusRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     private var searching: Bool { mode == .search }
-    private var modelName: String { Gemini.configured ? "Gemini Helium" : "Nexus mini" }
+    @State private var cloudConsent = false
+    private var cloudName: String { Gemini.configured ? "Gemini Helium" : "Nexus mini" }
+    private var modelName: String { history.local ? LocalAI.label : cloudName }
 
     var body: some View {
         GeometryReader { proxy in
@@ -97,6 +99,13 @@ struct NexusRoot: View {
         #endif
         .sheet(isPresented: $profile) { ProfileView() }
         .buttonStyle(.plain)
+        .onChange(of: history.openChat) { _, open in
+            if open { mode = .search; history.openChat = false }
+        }
+        .alert("切换到 Gemini？", isPresented: $cloudConsent) {
+            Button("允许并切换") { history.chooseLocal(false) }
+            Button("取消", role: .cancel) {}
+        } message: { Text("发送或重试时，当前问题、所选照片和本对话的相关历史文字（含本机模型回复）会提交给 Google。") }
         .onChange(of: popup) { _, _ in showTip = false }
         .onChange(of: profile) { _, _ in showTip = false }
         .onChange(of: history.pending) { _, _ in showTip = false }
@@ -191,7 +200,13 @@ struct NexusRoot: View {
     }
 
     private var models: some View {
-        ModelMenu(names: [modelName], selected: modelName) { _ in popup = nil }
+        ModelMenu(names: history.recording ? [LocalAI.label] : [cloudName, LocalAI.label], selected: modelName) { name in
+            popup = nil
+            if name == LocalAI.label {
+                if let reason = LocalAI.reason { history.error = reason }
+                else { history.chooseLocal(true) }
+            } else if history.local && Gemini.configured { cloudConsent = true }
+        }.disabled(history.pending != nil)
     }
 }
 
